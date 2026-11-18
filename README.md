@@ -3,8 +3,22 @@
 **A fast PDF reader & editor for Windows** — built from scratch to cover the everyday features of
 Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / split / convert**.
 
-> Status: **v0.6.0 — viewer, organize/merge/split, OCR, convert/compress, comments, forms, Fill & Sign,
-> edit, protect & redact, compare, measure.** See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
+> Status: **v1.0.0 — Windows installer.** Viewer, organize/merge/split, OCR, convert/compress, comments,
+> forms, Fill & Sign, edit, protect & redact, compare, measure. See [CHANGELOG.md](CHANGELOG.md).
+
+## Install (Windows 10 / 11, 64-bit)
+
+1. Download **`Folio-Setup-x.y.z.exe`** from the [Releases](../../releases) page.
+2. Run it. It installs for your user account without administrator rights (or choose
+   *Install for all users*).
+3. Optional tasks during setup: desktop icon, **offer Folio for PDF files** (then pick Folio in
+   *Settings → Apps → Default apps*; the last setup page can open that page for you), and the
+   `folio-cli` command-line tool on your PATH.
+
+Everything needed is included: the app, English and Greek OCR models (best quality), Windows OCR
+support. Optional extras that Folio uses when present: [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki)
+(more OCR languages), Microsoft Office or LibreOffice (Office → PDF), Ghostscript (PDF/A, stronger
+compression). Uninstall from *Settings → Apps*.
 
 ## Why it's fast
 
@@ -130,6 +144,23 @@ python -m folio compare v1.pdf v2.pdf --report changes.txt --marked compared
 > OCR engines: install [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) for the most
 > accurate results; without it Folio uses Windows OCR or the built-in Tesseract with downloaded
 > language files (Recognize Text dialog → *Download best models*).
+
+## Building the installer
+
+```powershell
+winget install JRSoftware.InnoSetup                     # once
+.\packaging\build.ps1 -Python .\venv\Scripts\python.exe -WorkDir C:\fb
+# -> packaging\output\Folio-Setup-<version>.exe
+```
+
+`build.ps1` makes the icon and version resource, bundles the English + Greek OCR models, freezes the
+app with PyInstaller (`Folio.exe` + `folio-cli.exe` in one folder) and compiles `packaging\folio.iss`
+with Inno Setup. Keep `-WorkDir` short (Windows path-length limit).
+
+```powershell
+.\packaging\test_installer.ps1 -Setup .\packaging\output\Folio-Setup-1.0.0.exe -Python .\venv\Scripts\python.exe
+.\packaging\publish.ps1      # push main + all version tags, attach the installer to the GitHub Release
+```
 
 ## Tests
 

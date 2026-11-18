@@ -39,6 +39,7 @@ def paint_icon(size: int) -> QPixmap:
     p.drawPath(corner)
     # "F" monogram
     f = QFont("Segoe UI")
+    f.setFamilies(["Segoe UI", "Arial", "Helvetica", "DejaVu Sans"])
     f.setPixelSize(max(6, int(s * 0.40)))
     f.setWeight(QFont.Black)
     p.setFont(f)

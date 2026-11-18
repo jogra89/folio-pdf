@@ -21,3 +21,7 @@ tests/_samples/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# packaging outputs
+packaging/build/
+packaging/output/

@@ -2,6 +2,24 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v1.0.0 — Windows installer
+
+- **`Folio-Setup-1.0.0.exe`**: a standard Windows 10/11 (64-bit) installer. Installs per user without
+  administrator rights (or for all users), Start-menu entry, optional desktop icon, uninstaller in
+  *Settings → Apps*, upgrades in place (closes a running Folio first).
+- Registers Folio for PDF files ("Open with" and *Default apps*; the last setup page can open the
+  Default-apps settings), and "Folio" in the Run dialog; optional `folio-cli` on the PATH.
+- Self-contained: Python, Qt, MuPDF and all libraries are inside; English and Greek *best* OCR models
+  are bundled, so OCR works offline right after installation (more languages: Recognize Text dialog →
+  *Download best models*, or install Tesseract).
+- Two executables: `Folio.exe` (the app; background work such as OCR runs in worker processes of the
+  same exe) and `folio-cli.exe` (all command-line verbs, for scripts).
+- Errors of the windowed app are logged to `%APPDATA%\Folio\folio.log`.
+- Build pipeline: `packaging\build.ps1` (assets → PyInstaller → Inno Setup) and
+  `packaging\test_frozen.py`, which tests the built executables in a clean environment.
+- Fixed: OCR with the Tesseract program found no words once *best* models had been downloaded (the
+  models folder has no `configs\tsv`; Folio now asks for TSV output directly).
+
 ## v0.6.0 — Edit & Protect
 
 - **Edit text** in place: click a line, type, Enter. The new text keeps the line's position, size, colour

@@ -81,6 +81,9 @@ class TesseractEngine(Engine):
                 d = tessdata.model_dir(kind)
                 if tessdata.has_all(d, langs):
                     return str(d)
+                b = tessdata.bundled_tessdata() if kind == "best" else None
+                if b is not None and tessdata.has_all(b, langs):
+                    return str(b)
             if self.model in ("best", "fast"):
                 raise EngineError(f"{self.model} models for {'+'.join(langs)} are not downloaded yet")
         return None  # system tessdata
@@ -100,6 +103,7 @@ class TesseractEngine(Engine):
                     pass
             for kind in ("best", "fast"):
                 out.update(c for c in tessdata.installed_codes(tessdata.model_dir(kind)) if c not in HIDDEN)
+            out.update(c for c in tessdata.installed_codes(tessdata.bundled_tessdata()) if c not in HIDDEN)
             self._langs = sorted(out)
         return self._langs
 
@@ -113,7 +117,10 @@ class TesseractEngine(Engine):
         td = self._tessdata_for(langs)
         if td:
             cmd += ["--tessdata-dir", td]
-        cmd += ["tsv"]  # (backgrounds are already normalised, so Tesseract's default Otsu is best)
+        # word boxes as TSV. Not the "tsv" config name: config files live in <tessdata>/configs, which
+        # downloaded/bundled model folders don't have (Tesseract would silently return plain text).
+        # (Backgrounds are already normalised, so Tesseract's default Otsu threshold is best.)
+        cmd += ["-c", "tessedit_create_tsv=1"]
         r = subprocess.run(cmd, input=png.tobytes(), capture_output=True, timeout=900, env=self._env(),
                            creationflags=_NO_WINDOW)
         if r.returncode != 0:
@@ -175,6 +182,9 @@ class MuPdfEngine(Engine):
             d = tessdata.model_dir(kind)
             if tessdata.installed_codes(d):
                 dirs.append(str(d))
+            bundled = tessdata.bundled_tessdata() if kind == "best" else None
+            if bundled is not None:
+                dirs.append(str(bundled))
         sysd = tessdata.system_tessdata(self.exe)
         if sysd:
             dirs.append(str(sysd))

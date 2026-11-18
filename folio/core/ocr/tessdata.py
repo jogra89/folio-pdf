@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -37,6 +38,21 @@ def model_dir(kind: str) -> Path:
     d = app_data_dir() / f"tessdata_{kind}"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def bundled_tessdata() -> Path | None:
+    """"best" models shipped with the Windows build (English + Greek), so OCR works offline right
+    after installation: <install dir>/_internal/tessdata (PyInstaller) or <install dir>/tessdata."""
+    roots = []
+    if getattr(sys, "_MEIPASS", None):
+        roots.append(Path(sys._MEIPASS))
+    if getattr(sys, "frozen", False):
+        roots.append(Path(sys.executable).parent)
+    for root in roots:
+        d = root / "tessdata"
+        if d.is_dir() and any(d.glob("*.traineddata")):
+            return d
+    return None
 
 
 def system_tessdata(exe: str | None) -> Path | None:
