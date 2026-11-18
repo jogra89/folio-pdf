@@ -3,7 +3,8 @@
 **A fast PDF reader & editor for Windows** — built from scratch to cover the everyday features of
 Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / split / convert**.
 
-> Status: **v0.4.0 — viewer, organize/merge/split, OCR, convert/compress.** See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
+> Status: **v0.5.0 — viewer, organize/merge/split, OCR, convert/compress, comments, forms, Fill & Sign.**
+> See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
 
 ## Why it's fast
 
@@ -26,6 +27,12 @@ Measured on the development machine (1,500-page text PDF):
 | Zoom to 400 % (tiled) | ~15 ms |
 
 ## Features
+
+**Comments, forms, Fill & Sign (v0.5)**
+- Highlight / underline / strike-through, notes, text boxes, pen, shapes, arrows, stamps; move, resize,
+  restyle, edit and delete them; comments list in the sidebar.
+- Fill forms by clicking (Tab to the next field), create form fields, reset, export/import data, flatten.
+- Signatures and initials (draw, type, or image with background removal), ✓ ✗ ● marks, dates.
 
 **Convert, create, compress (v0.4)**
 - Export to Word, Excel, PowerPoint, images (PNG/JPEG/TIFF/WebP), text, HTML, Markdown, JSON, PDF/A;

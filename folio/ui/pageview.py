@@ -95,6 +95,11 @@ class PageView(QAbstractScrollArea):
         self._last_flip = 0.0
         self._hcenter = True  # centre horizontally until the user scrolls sideways
         self._hprog = False
+        self._annots: dict[int, list] = {}
+        self._widgets: dict[int, list] = {}
+        self.selected_annot: tuple[int, int] | None = None
+        self.highlight_fields = True
+        self.formClickHook = None  # callable(view, hit, widget) -> bool, installed by the forms feature
 
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -745,6 +750,45 @@ class PageView(QAbstractScrollArea):
                 return lk
         return None
 
+    def annots_on_page(self, pno: int) -> list:
+        """[(xref, type, rect)] of comment-type annotations (no links/widgets/popups)."""
+        lst = self._annots.get(pno)
+        if lst is None:
+            lst = []
+            try:
+                for a in self.doc.load_page(pno).annots():
+                    if a.type[0] not in (fitz.PDF_ANNOT_LINK, fitz.PDF_ANNOT_WIDGET, fitz.PDF_ANNOT_POPUP):
+                        lst.append((a.xref, a.type[0], fitz.Rect(a.rect)))
+            except Exception:
+                pass
+            self._annots[pno] = lst
+        return lst
+
+    def widgets_on_page(self, pno: int) -> list:
+        """[(xref, field_type, rect, name)] form fields."""
+        lst = self._widgets.get(pno)
+        if lst is None:
+            try:
+                from folio.core.forms import page_widgets
+                lst = page_widgets(self.doc.load_page(pno)) if self.doc.is_pdf else []
+            except Exception:
+                lst = []
+            self._widgets[pno] = lst
+        return lst
+
+    def widget_at(self, hit: Hit | None):
+        if hit is None or not hit.inside:
+            return None
+        for w in self.widgets_on_page(hit.pno):
+            if w[2].contains(hit.pt):
+                return w
+        return None
+
+    def set_selected_annot(self, sel: tuple[int, int] | None) -> None:
+        self.selected_annot = sel
+        self.viewport().update()
+        self.selectionChanged.emit(self.has_selection())
+
     @staticmethod
     def describe_link(lk: dict) -> str:
         kind = lk.get("kind")
@@ -1041,6 +1085,15 @@ class PageView(QAbstractScrollArea):
             self._schedule()
 
     def _paint_overlays(self, p: QPainter, pno: int) -> None:
+        if self.highlight_fields and self.doc.is_pdf and self.doc.is_form_pdf:
+            ws = self.widgets_on_page(pno)
+            if ws:
+                p.save()
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(110, 140, 255, 45))
+                for _x, _t, rect, _n in ws:
+                    p.drawRect(self.page_rect_to_view(pno, rect))
+                p.restore()
         normal = self._color_mode == "normal"
         hits = self._search_hits.get(pno)
         sel = self._sel_rects.get(pno)
@@ -1146,6 +1199,10 @@ class PageView(QAbstractScrollArea):
             return
         if btn == Qt.LeftButton:
             hit = self.hit_at(ev.position(), clamp=True)
+            if self.formClickHook is not None and self._tool.name in ("select", "hand"):
+                w = self.widget_at(hit)
+                if w is not None and self.formClickHook(self, hit, w):
+                    return
             if self._tool.press(ev, hit):
                 return
         super().mousePressEvent(ev)
@@ -1166,6 +1223,12 @@ class PageView(QAbstractScrollArea):
         if self._space_down:
             self.viewport().setCursor(Qt.OpenHandCursor)
             return
+        if self.formClickHook is not None and self._tool.name in ("select", "hand"):
+            w = self.widget_at(hit)
+            if w is not None:
+                self.viewport().setCursor(Qt.IBeamCursor if w[1] == fitz.PDF_WIDGET_TYPE_TEXT
+                                          else Qt.PointingHandCursor)
+                return
         cursor = self._tool.cursor(hit)
         if cursor is None:
             self.viewport().unsetCursor()
@@ -1322,6 +1385,8 @@ class PageView(QAbstractScrollArea):
                 self.cache.mark_stale(pno)
                 self._texts.pop(pno, None)
                 self._links.pop(pno, None)
+                self._annots.pop(pno, None)
+                self._widgets.pop(pno, None)
                 self._sel.pop(pno, None)
                 self._sel_rects.pop(pno, None)
             self._failed.clear()
@@ -1338,6 +1403,9 @@ class PageView(QAbstractScrollArea):
                 self.cache.clear()
             self._texts.clear()
             self._links.clear()
+            self._annots.clear()
+            self._widgets.clear()
+            self.selected_annot = None
             self._named_dests = None
             self._failed.clear()
             self._sel, self._sel_rects, self._sel_column = {}, {}, None

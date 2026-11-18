@@ -2,6 +2,23 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v0.5.0 — Comments, forms, Fill & Sign
+
+- **Comment** tools: highlight / underline / strike-through / squiggly (drag over text, or right-click a
+  selection), sticky notes, text boxes typed in place (any script, e.g. Greek), freehand pen (smoothed),
+  rectangle, ellipse, line, arrow (Shift constrains), 14 standard stamps.
+- **Select annotations**: click to select, drag to move, drag corners to resize, Delete to remove,
+  double-click to edit text; colour / line width / opacity / text size menus restyle the selection or
+  set defaults for new comments. Everything is undoable.
+- **Comments panel** in the sidebar: all comments grouped by page with author/date/text, filter,
+  click to jump, delete one or all.
+- **Fill & Sign**: add text anywhere, ✓ ✗ ● marks, today's date, signatures and initials (draw with
+  smoothing, type in a handwriting font, or import a photo/scan with automatic background removal),
+  saved signatures for reuse, flatten comments & signatures into the page.
+- **Forms**: click fields to fill them in place (text, multi-line, dropdowns, lists, checkboxes, radio
+  buttons, signature fields; Tab moves to the next field), highlight fields, create fields (text,
+  checkbox, radio group, dropdown, list, signature), reset, export/import data as JSON, flatten.
+
 ## v0.4.0 — Convert, create, compress
 
 - **Export** (background jobs, page ranges): Word (layout-preserving, pdf2docx), Excel (tables → sheets,

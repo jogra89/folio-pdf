@@ -349,6 +349,112 @@ def main() -> int:
     win.tab().pdfdoc.saved_state_id = win.tab().pdfdoc.state_id  # don't prompt on close
     win.close_tab(win.tabs.currentIndex())
 
+    # ---- v0.5: comments, forms, fill & sign
+    from folio.ui.annot_tools import InlineEditor
+    win.open_paths([str(sample)])
+    tab = win.tab()
+    v = tab.view
+    pd = tab.pdfdoc
+    v.goto_page(0)
+    wait_idle(v)
+    vp = v.viewport()
+
+    def drag(a_pt, b_pt, pno=0):
+        a = v.page_point_to_view(pno, a_pt).toPoint()
+        b = v.page_point_to_view(pno, b_pt).toPoint()
+        QTest.mousePress(vp, Qt.LeftButton, Qt.NoModifier, a)
+        for k in range(1, 8):
+            QTest.mouseMove(vp, a + (b - a) * k / 7)
+        QTest.mouseRelease(vp, Qt.LeftButton, Qt.NoModifier, b)
+        pump(0.05)
+
+    def n_annots(pno=0):
+        return len(v.annots_on_page(pno))
+
+    ln = v.page_text(0).lines[0]
+    win.actions["tool_highlight"].trigger()
+    drag((ln.x0 + 1, (ln.y0 + ln.y1) / 2), (ln.x1 - 1, (ln.y0 + ln.y1) / 2))
+    check("highlight tool", n_annots() == 1 and v.annots_on_page(0)[0][1] == fitz.PDF_ANNOT_HIGHLIGHT)
+    win.actions["tool_ink"].trigger()
+    drag((100, 300), (220, 360))
+    win.actions["tool_rect"].trigger()
+    drag((300, 300), (420, 380))
+    check("pen + rectangle tools", n_annots() == 3, str(n_annots()))
+    win.actions["tool_textbox"].trigger()
+    pt = v.page_point_to_view(0, (80, 450)).toPoint()
+    QTest.mouseClick(vp, Qt.LeftButton, Qt.NoModifier, pt)
+    pump(0.1)
+    eds = [w for w in vp.findChildren(InlineEditor) if w.isVisible()]
+    if eds:
+        eds[0].setPlainText("Σχόλιο: looks good")
+        eds[0]._finish()
+    pump(0.1)
+    check("text box tool (inline editor)", n_annots() == 4 and "Σχόλιο" in pd.doc[0].get_text(),
+          f"{n_annots()} annots")
+    win.actions["tool_edit_annots"].trigger()
+    rect_annot = [a for a in v.annots_on_page(0) if a[1] == fitz.PDF_ANNOT_SQUARE][0]
+    c = v.page_point_to_view(0, rect_annot[2].tl + (2, 2)).toPoint()
+    QTest.mouseClick(vp, Qt.LeftButton, Qt.NoModifier, c)
+    check("select annotation", v.selected_annot is not None and v.selected_annot[1] == rect_annot[0])
+    old = fitz.Rect(rect_annot[2])
+    drag(old.tl + (2, 2), old.tl + (42, 32))
+    moved = [a for a in v.annots_on_page(0) if a[1] == fitz.PDF_ANNOT_SQUARE][0][2]
+    check("move annotation", abs(moved.x0 - old.x0 - 40) < 2 and abs(moved.y0 - old.y0 - 30) < 2, str(moved))
+    shot(win, "13_annotations")
+    QTest.keyClick(vp, Qt.Key_Delete)
+    pump(0.05)
+    check("delete annotation", n_annots() == 3, str(n_annots()))
+    tab.sidebar.show_panel("comments")
+    pump(0.4)
+    from folio.ui.comments_panel import CommentsPanel
+    cp = tab.findChild(CommentsPanel)
+    count = sum(cp.tree.topLevelItem(i).childCount() for i in range(cp.tree.topLevelItemCount()))
+    check("comments panel lists annotations", count == 3, f"{count} items")
+    # signature (typed) placed as an image stamp
+    from folio.ui.dialogs.signature import SignatureDialog
+    sd = SignatureDialog(False, win)
+    sd.tabs.setCurrentIndex(1)
+    sd.name.setText("Folio Tester")
+    sd.save.setChecked(False)
+    sd._accept()
+    from folio.ui.features.comment import _use_signature
+    _use_signature(win, sd.result_png)
+    QTest.mouseClick(vp, Qt.LeftButton, Qt.NoModifier, v.page_point_to_view(0, (400, 700)).toPoint())
+    pump(0.1)
+    check("place signature", any(a[1] == fitz.PDF_ANNOT_STAMP for a in v.annots_on_page(0)))
+    for _ in range(7):
+        win.actions["undo"].trigger()
+    check("undo annotations", n_annots() == 0 and not pd.modified, f"{n_annots()} left")
+    win.set_tool("select")
+    win.close_tab(win.tabs.currentIndex())
+    # forms: fill a text field and a checkbox by clicking
+    from folio.core import forms as Fm
+    fdoc = fitz.open()
+    fpage = fdoc.new_page()
+    Fm.add_field(fpage, "text", (72, 72, 300, 94), name="fullname")
+    Fm.add_field(fpage, "checkbox", (72, 120, 88, 136), name="agree")
+    form_path = jobdir / "form.pdf"
+    fdoc.save(str(form_path))
+    win.open_paths([str(form_path)])
+    ftab = win.tab()
+    fv = ftab.view
+    wait_idle(fv)
+    fvp = fv.viewport()
+    QTest.mouseClick(fvp, Qt.LeftButton, Qt.NoModifier, fv.page_point_to_view(0, (100, 83)).toPoint())
+    pump(0.1)
+    from PySide6.QtWidgets import QLineEdit
+    eds = [w for w in fvp.findChildren(QLineEdit) if w.isVisible()]
+    if eds:
+        eds[0].setText("Γιάννης Π.")
+        QTest.keyClick(eds[0], Qt.Key_Return)
+    QTest.mouseClick(fvp, Qt.LeftButton, Qt.NoModifier, fv.page_point_to_view(0, (80, 128)).toPoint())
+    pump(0.1)
+    data = Fm.export_data(ftab.pdfdoc.doc)
+    check("fill form by clicking", data.get("fullname") == "Γιάννης Π." and data.get("agree") is True, str(data))
+    shot(win, "14_form")
+    ftab.pdfdoc.saved_state_id = ftab.pdfdoc.state_id
+    win.close_tab(win.tabs.currentIndex())
+
     # dark theme + night mode
     win.set_theme("dark")
     win.actions["color_dark"].trigger()
