@@ -3,7 +3,7 @@
 **A fast PDF reader & editor for Windows** — built from scratch to cover the everyday features of
 Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / split / convert**.
 
-> Status: **v0.1.0 — fast viewer core.** See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
+> Status: **v0.2.0 — viewer + organize, merge, split.** See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
 
 ## Why it's fast
 
@@ -25,8 +25,16 @@ Measured on the development machine (1,500-page text PDF):
 | Scroll step (incl. repaint) | ~2 ms |
 | Zoom to 400 % (tiled) | ~15 ms |
 
-## Features (v0.1)
+## Features
 
+**Organize, merge, split (v0.2)**
+- Organize Pages grid: drag & drop reorder, drag pages between documents, drop files to insert,
+  rotate, delete, insert (files or blank pages), extract, duplicate, reverse, replace — all undoable.
+- Combine files (PDF, images, XPS, EPUB…) with per-file page ranges, bookmark options, duplex padding.
+- Split by every N pages, page ranges, bookmarks, file size, blank separator pages, odd/even, single pages.
+- Heavy jobs run in background worker processes: the window never freezes; progress + cancel.
+
+**Viewer (v0.1)**
 - Tabs, home screen with recent files, drag & drop, remembers the last position of every file.
 - Continuous / two-page / cover / single-page layouts; fit width, fit page, free zoom
   (Ctrl+wheel, pinch, marquee); rotate view; night and sepia reading modes; presentation mode.
@@ -65,6 +73,11 @@ py -3.11 -m venv venv
 ```powershell
 python -m folio info document.pdf
 python -m folio text document.pdf --pages 1-5 -o out.txt
+python -m folio merge a.pdf "b.pdf::1-3,7" scan.jpg -o combined.pdf
+python -m folio split book.pdf --bookmarks 1 -o chapters
+python -m folio split scans.pdf --blank            # split a scan batch at blank separator sheets
+python -m folio rotate doc.pdf 90 --pages 2-4
+python -m folio extract doc.pdf --pages 5-9 -o part.pdf
 ```
 
 ## Tests

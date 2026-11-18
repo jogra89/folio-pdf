@@ -11,7 +11,77 @@ import sys
 
 from folio import __version__
 
-COMMANDS = {"info", "text"}
+COMMANDS = {"info", "text", "merge", "split", "rotate", "delete", "extract"}
+
+
+def _progress(cur: int, total: int, msg: str = "") -> None:
+    if total:
+        print(f"\r[{cur}/{total}] {msg[:60]:<60}", end="", file=sys.stderr, flush=True)
+
+
+def _save(doc, path: str) -> None:
+    from folio.core.pages import save_pdf
+    save_pdf(doc, path)
+    print(os.path.abspath(path))
+
+
+def cmd_merge(a) -> int:
+    from folio.core.merge import merge_files
+    items = []
+    for spec in a.files:
+        path, _, pages = spec.partition("::")  # file.pdf::1-3,7
+        items.append({"path": path, "pages": pages or None})
+    res = merge_files(items, a.output, bookmarks=a.bookmarks, blank_between=a.blank, start_odd=a.odd,
+                      progress=_progress)
+    print(f"\n{res['output']}  ({res['pages']} pages)")
+    return 0
+
+
+def cmd_split(a) -> int:
+    from folio.core.split import split_document
+    mode = ("every" if a.every else "ranges" if a.ranges else "bookmarks" if a.bookmarks
+            else "size" if a.max_size else "blank" if a.blank else "oddeven" if a.odd_even else "single")
+    res = split_document(a.file, a.output or os.path.dirname(os.path.abspath(a.file)), mode,
+                         every=a.every or 1, ranges=(a.ranges or "").replace(",;", ";"), level=a.bookmarks or 1,
+                         max_mb=a.max_size or 10, pattern=a.pattern, password=a.password, progress=_progress)
+    print()
+    for f in res["files"]:
+        print(f["path"])
+    return 0
+
+
+def _edit_and_save(a, fn) -> int:
+    import pymupdf as fitz
+    from folio.util import parse_page_ranges
+    doc = fitz.open(a.file)
+    if doc.needs_pass and not doc.authenticate(a.password or ""):
+        raise PermissionError("Password required (--password)")
+    pages = parse_page_ranges(a.pages, doc.page_count)
+    fn(doc, pages)
+    _save(doc, a.output or a.file)
+    return 0
+
+
+def cmd_rotate(a) -> int:
+    from folio.core.pages import rotate_pages
+    return _edit_and_save(a, lambda doc, pages: rotate_pages(doc, pages, a.angle))
+
+
+def cmd_delete(a) -> int:
+    from folio.core.pages import delete_pages
+    return _edit_and_save(a, lambda doc, pages: delete_pages(doc, pages))
+
+
+def cmd_extract(a) -> int:
+    import pymupdf as fitz
+    from folio.core.pages import extract_pages
+    from folio.util import parse_page_ranges
+    doc = fitz.open(a.file)
+    if doc.needs_pass and not doc.authenticate(a.password or ""):
+        raise PermissionError("Password required (--password)")
+    for p in extract_pages(doc, parse_page_ranges(a.pages, doc.page_count), a.output, separate=a.separate):
+        print(p)
+    return 0
 
 
 def _open(path: str, password: str | None):
@@ -68,6 +138,47 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sort", action="store_true", help="sort blocks in natural reading order")
     s.add_argument("--password")
     s.set_defaults(func=cmd_text)
+
+    s = sub.add_parser("merge", help="combine files into one PDF (file.pdf::1-3 picks pages)")
+    s.add_argument("files", nargs="+")
+    s.add_argument("-o", "--output", required=True)
+    s.add_argument("--bookmarks", choices=["both", "files", "keep", "none"], default="both")
+    s.add_argument("--blank", action="store_true", help="blank page between files")
+    s.add_argument("--odd", action="store_true", help="start each file on an odd page")
+    s.set_defaults(func=cmd_merge)
+
+    s = sub.add_parser("split", help="split a PDF into several files")
+    s.add_argument("file")
+    s.add_argument("-o", "--output", help="output folder (default: next to the file)")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--every", type=int, metavar="N", help="every N pages")
+    g.add_argument("--ranges", help='groups separated by ";", e.g. "1-3;4-10;11-"')
+    g.add_argument("--bookmarks", type=int, metavar="LEVEL", help="one file per bookmark of this level")
+    g.add_argument("--max-size", type=float, metavar="MB", help="maximum size per file")
+    g.add_argument("--blank", action="store_true", help="split at blank separator pages")
+    g.add_argument("--odd-even", action="store_true", help="odd pages and even pages")
+    g.add_argument("--single", action="store_true", help="one file per page")
+    s.add_argument("--pattern", help="file name pattern, tokens {name} {n} {label} {start} {end}")
+    s.add_argument("--password")
+    s.set_defaults(func=cmd_split)
+
+    for name, helptext, fn in (("rotate", "rotate pages", cmd_rotate), ("delete", "delete pages", cmd_delete)):
+        s = sub.add_parser(name, help=helptext)
+        s.add_argument("file")
+        if name == "rotate":
+            s.add_argument("angle", type=int, choices=[90, 180, 270, -90])
+        s.add_argument("--pages", default="all")
+        s.add_argument("-o", "--output", help="output file (default: overwrite)")
+        s.add_argument("--password")
+        s.set_defaults(func=fn)
+
+    s = sub.add_parser("extract", help="extract pages into a new PDF")
+    s.add_argument("file")
+    s.add_argument("--pages", required=True)
+    s.add_argument("-o", "--output", required=True)
+    s.add_argument("--separate", action="store_true", help="one file per page")
+    s.add_argument("--password")
+    s.set_defaults(func=cmd_extract)
     return p
 
 

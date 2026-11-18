@@ -37,6 +37,12 @@ class MainWindow(QMainWindow):
         self._self_saves: dict[str, float] = {}
         self._presentation: dict | None = None
         self._palette: CommandPalette | None = None
+        self.tab_hooks: list = []          # called with each new DocumentTab (features connect signals)
+        self.tab_change_hooks: list = []   # called with the current tab (or None) when it changes
+        self.populate_organize_toolbar = None
+        from folio.ui.jobs import JobManager
+        self.jobs = JobManager(self)
+        QTimer.singleShot(2500, self.jobs.warm_up)
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(app_icon())
         self.resize(1320, 880)
@@ -443,6 +449,8 @@ class MainWindow(QMainWindow):
         else:
             index = self.tabs.insertTab(index, tab, icons.icon("file-pdf-box"), pdfdoc.display_name)
         self._refresh_tab_title(tab)
+        for hook in self.tab_hooks:
+            hook(tab)
         if activate:
             self.tabs.setCurrentIndex(index)
             self.stack.setCurrentWidget(self.tabs)
@@ -617,6 +625,8 @@ class MainWindow(QMainWindow):
         if tab is not None:
             self.stack.setCurrentWidget(self.tabs)
             tab.view.setFocus()
+        for hook in self.tab_change_hooks:
+            hook(tab)
         self._update_ui()
 
     def _refresh_tab_title(self, tab: DocumentTab) -> None:
@@ -998,6 +1008,7 @@ class MainWindow(QMainWindow):
             tab.close_document()
         self.settings.set("window/geometry", self.saveGeometry())
         self.settings.sync()
+        self.jobs.shutdown()
         cleanup_undo_dir()
         ev.accept()
 

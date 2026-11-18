@@ -167,6 +167,75 @@ def main() -> int:
     win.actions["redo"].trigger()
     win.actions["undo"].trigger()
 
+    # ---- v0.2: organize mode + page operations
+    win.actions["organize"].trigger()
+    pump(0.6)
+    check("organize mode on", tab.in_organize() and win.actions["organize"].isChecked())
+    shot(win, "10_organize")
+    grid = tab.organize.grid
+    grid.select_pages([1, 2])
+    win.actions["rotate_right"].trigger()
+    check("rotate selected pages", pd.doc[1].rotation == 90 and pd.doc[2].rotation == 90,
+          f"{pd.doc[1].rotation}, {pd.doc[2].rotation}")
+    check("selection kept after rotate", grid.selected_pages() == [1, 2], str(grid.selected_pages()))
+    first_text = pd.doc[0].get_text()[:20]
+    tab.move_pages([0], 4)
+    check("move page 1 after page 4", pd.doc[3].get_text()[:20] == first_text and grid.selected_pages() == [3],
+          str(grid.selected_pages()))
+    n0 = pd.page_count
+    tab.duplicate_pages([0])
+    tab.insert_blank(0, 2)
+    check("duplicate + insert blank", pd.page_count == n0 + 3, str(pd.page_count))
+    tab.delete_pages([0, 1])
+    check("delete pages", pd.page_count == n0 + 1)
+    for _ in range(5):
+        win.actions["undo"].trigger()
+    check("undo all page ops", pd.page_count == n0 and pd.doc[1].rotation == 0 and not pd.modified,
+          f"pages={pd.page_count} modified={pd.modified}")
+    win.actions["organize"].trigger()
+    check("organize mode off", not tab.in_organize())
+
+    # ---- v0.2: background jobs (merge + split in worker processes)
+    import pymupdf as fitz
+    jobdir = OUT / "jobs"
+    jobdir.mkdir(exist_ok=True)
+    merged = jobdir / "merged.pdf"
+    if merged.exists():
+        merged.unlink()
+    jobres = {}
+    t0 = time.perf_counter()
+    job = win.jobs.submit("folio.core.merge:merge_files", "Merge",
+                          items=[{"path": str(sample), "pages": "1-3"}, {"path": str(sample), "pages": "5"}],
+                          output=str(merged), bookmarks="both")
+    job.finished.connect(lambda r: jobres.setdefault("merge", r))
+    job.failed.connect(lambda e: jobres.setdefault("merge_err", e))
+    while "merge" not in jobres and "merge_err" not in jobres and time.perf_counter() - t0 < 60:
+        pump(0.05)
+    ok = "merge" in jobres and fitz.open(merged).page_count == 4
+    check("merge job in worker process", ok, f"{(time.perf_counter() - t0) * 1000:.0f} ms (incl. pool start) "
+          + str(jobres.get("merge_err", "")))
+    t0 = time.perf_counter()
+    job = win.jobs.submit("folio.core.split:split_document", "Split", input_path=str(sample),
+                          output_dir=str(jobdir / "split"), mode="every", every=5)
+    job.finished.connect(lambda r: jobres.setdefault("split", r))
+    job.failed.connect(lambda e: jobres.setdefault("split_err", e))
+    while "split" not in jobres and "split_err" not in jobres and time.perf_counter() - t0 < 60:
+        pump(0.05)
+    nfiles = len(jobres.get("split", {}).get("files", []))
+    check("split job (warm pool)", nfiles == 5, f"{nfiles} files in {(time.perf_counter() - t0) * 1000:.0f} ms "
+          + str(jobres.get("split_err", "")))
+    # cancellation
+    job = win.jobs.submit("folio.core.split:split_document", "Split", input_path=str(make_big_pdf()),
+                          output_dir=str(jobdir / "cancel"), mode="single")
+    job.cancelled.connect(lambda: jobres.setdefault("cancelled", True))
+    job.finished.connect(lambda r: jobres.setdefault("cancel_finished", True))
+    pump(0.5)
+    job.cancel()
+    t0 = time.perf_counter()
+    while "cancelled" not in jobres and "cancel_finished" not in jobres and time.perf_counter() - t0 < 30:
+        pump(0.05)
+    check("cancel a running job", "cancelled" in jobres)
+
     # dark theme + night mode
     win.set_theme("dark")
     win.actions["color_dark"].trigger()
