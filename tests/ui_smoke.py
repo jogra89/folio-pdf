@@ -455,6 +455,9 @@ def main() -> int:
     ftab.pdfdoc.saved_state_id = ftab.pdfdoc.state_id
     win.close_tab(win.tabs.currentIndex())
 
+    # ---- v0.6: edit & protect
+    smoke_edit_protect(win, jobdir)
+
     # dark theme + night mode
     win.set_theme("dark")
     win.actions["color_dark"].trigger()
@@ -496,6 +499,133 @@ def main() -> int:
     failed = [r for r in results if not r[1]]
     print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")
     return 1 if failed else 0
+
+
+def smoke_edit_protect(win, jobdir: Path) -> None:
+    import pymupdf as fitz
+    from folio.core import protect as P
+    from folio.ui.dialogs import protect as DP
+    from folio.ui.features import protect as FP
+    from folio.ui.features.editpdf import LineEditor
+    src = fitz.open()
+    pg = src.new_page()
+    pg.insert_text((72, 100), "Contact: maria@example.com today.", fontsize=12)
+    pg.insert_text((72, 140), "The quick brown fox jumps.", fontsize=12)
+    epath = jobdir / "edit.pdf"
+    src.save(str(epath))
+    win.open_paths([str(epath)])
+    tab = win.tab()
+    v = tab.view
+    pd = tab.pdfdoc
+    wait_idle(v)
+    vp = v.viewport()
+
+    def drag(a_pt, b_pt, pno=0):
+        a = v.page_point_to_view(pno, a_pt).toPoint()
+        b = v.page_point_to_view(pno, b_pt).toPoint()
+        QTest.mousePress(vp, Qt.LeftButton, Qt.NoModifier, a)
+        for k in range(1, 8):
+            QTest.mouseMove(vp, a + (b - a) * k / 7)
+        QTest.mouseRelease(vp, Qt.LeftButton, Qt.NoModifier, b)
+        pump(0.05)
+
+    # edit a line of text in place
+    win.actions["tool_edit_text"].trigger()
+    QTest.mouseClick(vp, Qt.LeftButton, Qt.NoModifier, v.page_point_to_view(0, (100, 136)).toPoint())
+    pump(0.1)
+    eds = [w for w in vp.findChildren(LineEditor) if w.isVisible()]
+    if eds:
+        eds[0].setText("The slow red fox sleeps.")
+        QTest.keyClick(eds[0], Qt.Key_Return)
+    pump(0.1)
+    t = pd.doc[0].get_text()
+    check("edit text tool", "slow red fox" in t and "quick brown" not in t, repr(t[:70]))
+    # redact: drag over the e-mail address, then apply
+    win.actions["tool_redact"].trigger()
+    r = pd.doc[0].search_for("maria@example.com")[0]
+    drag((r.x0 + 1, (r.y0 + r.y1) / 2), (r.x1 - 1, (r.y0 + r.y1) / 2))
+    check("redact tool marks text", P.pending_count(pd.doc) == 1 and tab.container.banner.isVisible(),
+          f"{P.pending_count(pd.doc)} marks")
+    drag((300, 300), (400, 360))
+    check("redact tool marks an area", P.pending_count(pd.doc) == 2)
+    shot(win, "15_redaction_marks")
+    exec_orig = DP.ApplyRedactionsDialog.exec
+    DP.ApplyRedactionsDialog.exec = lambda self: True
+    try:
+        FP._apply(win)
+    finally:
+        DP.ApplyRedactionsDialog.exec = exec_orig
+    pump(0.1)
+    t = pd.doc[0].get_text()
+    check("apply redactions", "maria" not in t and "Contact:" in t and P.pending_count(pd.doc) == 0
+          and not tab.container.banner.isVisible(), repr(t[:60]))
+    # watermark + Bates numbers through their dialogs
+    from folio.ui.dialogs.stamping import HeaderFooterDialog, WatermarkDialog
+    wd = WatermarkDialog(pd, 0, [0], win)
+    wd.text.setText("DRAFT")
+    wd._update_preview()
+    ok_preview = wd.preview.pixmap() is not None and not wd.preview.pixmap().isNull()
+    with pd.edit("Add watermark", kind="content"):
+        wd.apply_to(pd.doc, wd.pages.pages())
+    hf = HeaderFooterDialog(pd, 0, [0], win, "bates")
+    hf.prefix.setText("ACME-")
+    hf.digits.setValue(4)
+    hf._update_preview()
+    with pd.edit("Add Bates numbers", kind="content"):
+        hf.apply_to(pd.doc, hf.pages.pages())
+    t = pd.doc[0].get_text()
+    check("watermark + Bates dialogs", ok_preview and "DRAFT" in t and "ACME-0001" in t, repr(t[-40:]))
+    # measure a 1-inch line
+    win.actions["tool_measure_distance"].trigger()
+    drag((72, 400), (144, 400))
+    contents = [a.info.get("content", "") for a in pd.doc[0].annots()]
+    import re
+    vals = [float(m.group(1)) for c in contents for m in [re.search(r"Distance: ([\d.]+) mm", c)] if m]
+    # the drag snaps to whole screen pixels, so allow a few tenths of a millimetre
+    check("measure distance", bool(vals) and abs(vals[0] - 25.4) < 0.4, str(contents))
+    wait_idle(v)
+    shot(win, "16_edit_protect")
+    # password protection applied on save
+    pd.set_security(P.security_settings("open-pw", "owner-pw", {"print"}))
+    win.save(tab)
+    saved = fitz.open(str(epath))
+    check("password protection on save", saved.needs_pass and saved.authenticate("open-pw") == 2
+          and not pd.modified)
+    saved.close()
+    win.set_tool("select")
+    win.close_tab(win.tabs.currentIndex())
+    # compare two versions in a worker process
+    a, b = fitz.open(), fitz.open()
+    a.new_page().insert_text((72, 72), "The contract starts on 1 March and ends in May.", fontsize=11)
+    b.new_page().insert_text((72, 72), "The contract starts on 3 March and ends in June.", fontsize=11)
+    pa, pb = jobdir / "v1.pdf", jobdir / "v2.pdf"
+    a.save(str(pa))
+    b.save(str(pb))
+    n_before = win.tabs.count()
+    win.open_paths([str(pa), str(pb)])
+    pump(0.2)
+    from folio.ui.dialogs.compare import CompareDialog
+    dlg = CompareDialog(win)
+
+    def pick(picker, name):
+        for i in range(picker.combo.count()):
+            data = picker.combo.itemData(i)
+            if data and data[0] == "tab" and data[1].pdfdoc.display_name == name:
+                picker.combo.setCurrentIndex(i)
+    pick(dlg.old, "v1.pdf")
+    pick(dlg.new, "v2.pdf")
+    dlg.run()
+    t0 = time.perf_counter()
+    while dlg.result is None and time.perf_counter() - t0 < 30:
+        pump(0.05)
+    pairs = {(c.old_text, c.new_text) for c in dlg.changes}
+    check("compare files", ("1", "3") in pairs and ("May.", "June.") in pairs, str(pairs))
+    dlg.open_marked()
+    pump(0.2)
+    check("open highlighted copies", win.tabs.count() == n_before + 4, f"{win.tabs.count()} tabs")
+    dlg.close()
+    while win.tabs.count() > n_before:
+        win.close_tab(win.tabs.count() - 1)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import importlib
 
-FEATURE_MODULES: list[str] = ["organize", "ocr", "convert", "comment", "forms"]
+FEATURE_MODULES: list[str] = ["organize", "ocr", "convert", "editpdf", "comment", "forms", "protect", "review"]
 
 
 def install_all(win) -> None:

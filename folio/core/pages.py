@@ -247,10 +247,12 @@ def replace_file(tmp: str, path: str) -> None:
                               f"or read-only. Close it or choose another name.") from e
 
 
-def save_pdf(doc: fitz.Document, path: str, garbage: int = 3) -> str:
+def save_pdf(doc: fitz.Document, path: str, garbage: int = 3, encryption: dict | None = None) -> str:
+    """Write doc to path (atomically). encryption: save() arguments, e.g. {"encryption":
+    fitz.PDF_ENCRYPT_KEEP} to keep a file's password; default writes it unencrypted."""
     path = os.path.abspath(path)
     tmp = path + ".folio-tmp"
-    doc.save(tmp, garbage=garbage, deflate=True, use_objstms=1)
+    doc.save(tmp, garbage=garbage, deflate=True, use_objstms=1, **(encryption or {}))
     replace_file(tmp, path)
     return path
 

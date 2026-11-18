@@ -3,8 +3,8 @@
 **A fast PDF reader & editor for Windows** — built from scratch to cover the everyday features of
 Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / split / convert**.
 
-> Status: **v0.5.0 — viewer, organize/merge/split, OCR, convert/compress, comments, forms, Fill & Sign.**
-> See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
+> Status: **v0.6.0 — viewer, organize/merge/split, OCR, convert/compress, comments, forms, Fill & Sign,
+> edit, protect & redact, compare, measure.** See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
 
 ## Why it's fast
 
@@ -27,6 +27,14 @@ Measured on the development machine (1,500-page text PDF):
 | Zoom to 400 % (tiled) | ~15 ms |
 
 ## Features
+
+**Edit, protect, compare, measure (v0.6)**
+- Edit lines of text in place (font, size and colour matched), add images and links, crop and trim pages.
+- Watermarks, headers & footers, page numbers and Bates numbering with live preview — removable later.
+- Passwords (AES-256) and permissions; redaction of text, areas, search results, patterns (e-mail,
+  phone, card, IBAN, dates, ΑΦΜ/ΑΔΤ…) and whole pages; remove hidden information.
+- Compare two versions word by word (list + highlighted copies + report); measure distances and areas
+  to scale.
 
 **Comments, forms, Fill & Sign (v0.5)**
 - Highlight / underline / strike-through, notes, text boxes, pen, shapes, arrows, stamps; move, resize,
@@ -82,7 +90,7 @@ Measured on the development machine (1,500-page text PDF):
 | v0.4 | Convert to Word / Excel / PowerPoint / images / text / HTML / Markdown; create PDF from Office, images, HTML; compress |
 | v0.5 | Comments & markup, forms (fill + create), Fill & Sign |
 | v0.6 | Edit text & images, redaction, passwords & permissions, watermark, header/footer, Bates, compare, measure |
-| v1.0 | Windows installer / portable build |
+| v1.0 | Windows 11 installer (`Folio-Setup-x.y.z.exe` on GitHub Releases) |
 
 ## Running from source
 
@@ -112,6 +120,11 @@ python -m folio convert report.pdf -o report.docx          # also .xlsx .pptx .p
 python -m folio convert report.pdf -o archive.pdf --to pdfa
 python -m folio create letter.docx photo.jpg https://example.com -o bundle.pdf
 python -m folio compress big.pdf -o small.pdf --preset ebook
+python -m folio protect report.pdf -o locked.pdf --open-password s3cret --permissions-password 0wner --allow print
+python -m folio redact contract.pdf -o public.pdf --pattern email --pattern phone --text "Project X"
+python -m folio watermark draft.pdf --text "DRAFT" --opacity 0.2
+python -m folio number exhibits.pdf --bates-prefix ACME- --position bottom-right
+python -m folio compare v1.pdf v2.pdf --report changes.txt --marked compared
 ```
 
 > OCR engines: install [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) for the most

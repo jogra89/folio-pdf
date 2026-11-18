@@ -2,6 +2,40 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v0.6.0 — Edit & Protect
+
+- **Edit text** in place: click a line, type, Enter. The new text keeps the line's position, size, colour
+  and a matching font (sans/serif/mono, bold); Greek and other scripts work too.
+- **Add images** (click or drag the area; upright on rotated pages), **add links** (web address or page,
+  drag a box or click a line of text), **remove links**, **crop pages** with a drawn box (any page range)
+  and **trim white margins** automatically.
+- **Watermarks** (text or image, font, size, colour, rotation, opacity, centre / top / bottom / tiled,
+  in front of or behind the content), **headers & footers** with tokens (page, total, label, date, file
+  name), **page numbers** and **Bates numbering** (prefix, start, digits, suffix, skip cover) — all with a
+  live preview, all placed in their own layer so they can be removed again.
+- **Protect with password**: AES-256, a password to open and/or a permissions password restricting
+  printing, copying, editing, commenting, form filling and page assembly. Removing or changing the
+  security of a restricted file asks for its permissions password. Applied when saving.
+- **Redaction**: mark text (drag over it) or areas (drag a box), *Find & Redact* words, phrases, regular
+  expressions and built-in patterns (e-mail, phone, credit card, IBAN, dates, Greek ΑΦΜ / ΑΔΤ, web
+  addresses) with a reviewable list of matches, redact whole pages, then **apply** to remove the text,
+  image pixels and drawings underneath for good. A banner shows pending marks.
+- **Remove hidden information** (sanitize): metadata, JavaScript, attachments, thumbnails, and
+  optionally comments, links, form data and invisible text.
+- **Compare files**: word-by-word comparison of two versions (open documents or files) in a background
+  process, list of changes with similarity, highlighted copies of both versions, text report.
+- **Measure** distances and areas/perimeters with a drawing scale (e.g. 1 cm = 2 m); results go to the
+  clipboard and can be kept as comments on the page.
+- **Document properties** are now editable (title, author, subject, keywords).
+- New ribbon tabs **Edit**, **Protect** and **Review**; Home-screen cards for Edit, Protect, Redact
+  and Compare.
+- Command line: `protect`, `unprotect`, `redact`, `watermark`, `number`, `compare`. Editing commands
+  now keep the password protection of protected inputs and can overwrite their input file.
+- PyMuPDF is pinned to 1.27.2.3: PyMuPDF 2.0/2.1 (MuPDF 1.28) shift the text that follows a
+  redaction by one character width (covered by a regression test).
+- Fixed: text written with Windows TrueType fonts copied as no-break spaces / soft hyphens; new links
+  only appeared after reopening the page.
+
 ## v0.5.0 — Comments, forms, Fill & Sign
 
 - **Comment** tools: highlight / underline / strike-through / squiggly (drag over text, or right-click a

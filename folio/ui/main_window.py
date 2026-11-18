@@ -708,7 +708,11 @@ class MainWindow(QMainWindow):
             if pd.path and os.path.exists(pd.path):
                 parts.append(human_size(os.path.getsize(pd.path)))
             parts.append(f"{pd.page_count} pages")
-            if (pd.doc.metadata or {}).get("encryption"):
+            if pd.security and pd.security.get("encryption") == fitz.PDF_ENCRYPT_NONE:
+                parts.append("🔓 security removed when saved")
+            elif pd.security and pd.modified:
+                parts.append("🔒 password protection applied when saved")
+            elif pd.security or (pd.doc.metadata or {}).get("encryption"):
                 parts.append("🔒 encrypted")
             self.doc_info.setText("  ·  ".join(parts) + "  ")
         else:

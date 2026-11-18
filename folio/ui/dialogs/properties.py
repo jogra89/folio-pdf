@@ -5,7 +5,7 @@ import os
 import re
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLabel, QPushButton, QTabWidget,
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QPushButton, QTabWidget,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from folio.util import human_size
@@ -48,11 +48,21 @@ class PropertiesDialog(QDialog):
         path = pdfdoc.path or "(not saved)"
         size = human_size(os.path.getsize(pdfdoc.path)) if pdfdoc.path and os.path.exists(pdfdoc.path) else "—"
         for k, v in (("File", pdfdoc.display_name), ("Location", os.path.dirname(path) if pdfdoc.path else path),
-                     ("File size", size), ("Title", meta.get("title", "")), ("Author", meta.get("author", "")),
-                     ("Subject", meta.get("subject", "")), ("Keywords", meta.get("keywords", "")),
-                     ("Created", pdf_date(meta.get("creationDate"))), ("Modified", pdf_date(meta.get("modDate"))),
+                     ("File size", size)):
+            f.addRow(f"{k}:", _label(v or "—"))
+        self.fields: dict[str, QLineEdit] = {}
+        editable = doc.is_pdf
+        for key, label in (("title", "Title"), ("author", "Author"), ("subject", "Subject"),
+                           ("keywords", "Keywords")):
+            e = QLineEdit(meta.get(key, "") or "")
+            e.setReadOnly(not editable)
+            e.setPlaceholderText("—")
+            self.fields[key] = e
+            f.addRow(f"{label}:", e)
+        for k, v in (("Created", pdf_date(meta.get("creationDate"))), ("Modified", pdf_date(meta.get("modDate"))),
                      ("Application", meta.get("creator", "")), ("PDF producer", meta.get("producer", ""))):
             f.addRow(f"{k}:", _label(v or "—"))
+        self._orig = {k: e.text() for k, e in self.fields.items()}
         tabs.addTab(desc, "Description")
 
         info = QWidget()
@@ -101,10 +111,24 @@ class PropertiesDialog(QDialog):
         tabs.addTab(fonts, "Fonts")
         self._scan_fonts(min(doc.page_count, 50))
 
-        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.rejected.connect(self.reject)
         bb.accepted.connect(self.accept)
         lay.addWidget(bb)
+
+    def changed_metadata(self) -> dict:
+        return {k: e.text().strip() for k, e in self.fields.items() if e.text().strip() != self._orig[k].strip()}
+
+    def accept(self) -> None:
+        changes = self.changed_metadata()
+        if changes and self.pdfdoc.is_pdf:
+            with self.pdfdoc.edit("Edit document properties", kind="meta"):
+                meta = dict(self.pdfdoc.doc.metadata or {})
+                meta.update(changes)
+                self.pdfdoc.doc.set_metadata({k: v for k, v in meta.items()
+                                              if k in ("title", "author", "subject", "keywords", "creator",
+                                                       "producer", "creationDate", "modDate", "trapped")})
+        super().accept()
 
     def _scan_fonts(self, pages: int) -> None:
         doc = self.pdfdoc.doc

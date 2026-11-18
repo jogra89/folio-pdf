@@ -11,7 +11,8 @@ import sys
 
 from folio import __version__
 
-COMMANDS = {"info", "text", "merge", "split", "rotate", "delete", "extract", "ocr", "convert", "create", "compress"}
+COMMANDS = {"info", "text", "merge", "split", "rotate", "delete", "extract", "ocr", "convert", "create", "compress",
+            "protect", "unprotect", "redact", "watermark", "number", "compare"}
 
 
 def cmd_convert(a) -> int:
@@ -79,9 +80,13 @@ def _progress(cur: int, total: int, msg: str = "") -> None:
         print(f"\r[{cur}/{total}] {msg[:60]:<60}", end="", file=sys.stderr, flush=True)
 
 
-def _save(doc, path: str) -> None:
+def _save(doc, path: str, encryption: dict | None = None) -> None:
+    """Save; a password-protected input keeps its protection unless `encryption` says otherwise."""
+    import pymupdf as fitz
     from folio.core.pages import save_pdf
-    save_pdf(doc, path)
+    if encryption is None and (doc.metadata or {}).get("encryption"):
+        encryption = {"encryption": fitz.PDF_ENCRYPT_KEEP}
+    save_pdf(doc, path, encryption=encryption)
     print(os.path.abspath(path))
 
 
@@ -111,11 +116,8 @@ def cmd_split(a) -> int:
 
 
 def _edit_and_save(a, fn) -> int:
-    import pymupdf as fitz
     from folio.util import parse_page_ranges
-    doc = fitz.open(a.file)
-    if doc.needs_pass and not doc.authenticate(a.password or ""):
-        raise PermissionError("Password required (--password)")
+    doc = _open_doc(a)
     pages = parse_page_ranges(a.pages, doc.page_count)
     fn(doc, pages)
     _save(doc, a.output or a.file)
@@ -179,6 +181,120 @@ def cmd_text(a) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stdout.write(text)
     return 0
+
+
+def _open_doc(a):
+    """Open a.file for editing. Read into memory so the result can overwrite the same file
+    (Windows cannot replace a file that is still open)."""
+    import pymupdf as fitz
+    with open(a.file, "rb") as f:
+        doc = fitz.open(stream=f.read(), filetype="pdf")
+    if doc.needs_pass and not doc.authenticate(getattr(a, "password", None) or ""):
+        raise PermissionError("Password required (--password)")
+    if getattr(a, "password", None):
+        doc.authenticate(a.password)  # unlock restrictions too when it is the permissions password
+    return doc
+
+
+def cmd_protect(a) -> int:
+    from folio.core import protect as P
+    doc = _open_doc(a)
+    if (doc.metadata or {}).get("encryption") and (doc.permissions & P.ALL_PERMS) != P.ALL_PERMS:
+        raise PermissionError("This file restricts changes to its security: give its permissions password "
+                              "with --password")
+    allowed = None if a.allow is None else {x.strip() for x in a.allow.split(",") if x.strip()}
+    unknown = (allowed or set()) - {k for k, _l, _b in P.PERMISSIONS}
+    if unknown:
+        raise ValueError(f"Unknown permission(s): {', '.join(sorted(unknown))}. "
+                         f"Use: {', '.join(k for k, _l, _b in P.PERMISSIONS)}")
+    if a.permissions_password and allowed is None:
+        allowed = {"print", "print_hq", "accessibility"}
+    _save(doc, a.output or a.file, P.security_settings(a.open_password or "", a.permissions_password or "", allowed))
+    return 0
+
+
+def cmd_unprotect(a) -> int:
+    from folio.core import protect as P
+    doc = _open_doc(a)
+    if (doc.metadata or {}).get("encryption") and (doc.permissions & P.ALL_PERMS) != P.ALL_PERMS:
+        raise PermissionError("Removing the restrictions needs the permissions password (--password)")
+    _save(doc, a.output or a.file, P.remove_security())
+    return 0
+
+
+REDACT_PATTERNS = {"email": "Email addresses", "phone": "Phone numbers", "card": "Credit card numbers",
+                   "iban": "IBAN", "date": "Dates", "afm": "Greek VAT number (ΑΦΜ)", "adt": "Greek ID card (ΑΔΤ)",
+                   "url": "Web addresses"}
+
+
+def cmd_redact(a) -> int:
+    from folio.core import protect as P
+    from folio.util import parse_page_ranges
+    doc = _open_doc(a)
+    names = []
+    for p in a.pattern or []:
+        name = REDACT_PATTERNS.get(p.lower())
+        if name is None:
+            raise ValueError(f"Unknown pattern {p!r}. Patterns: {', '.join(REDACT_PATTERNS)}")
+        names.append(name)
+    if not a.text and not names:
+        raise ValueError("Give --text and/or --pattern")
+    hits = P.search_matches(doc, a.text or "", names, parse_page_ranges(a.pages, doc.page_count),
+                            case_sensitive=a.case, regex=a.regex)
+    for pno, text, rects, _ctx in hits:
+        P.mark(doc[pno], rects)
+    P.apply(doc)
+    if a.sanitize:
+        P.sanitize(doc)
+    print(f"redacted {len(hits)} match(es)", file=sys.stderr)
+    _save(doc, a.output or a.file)
+    return 0
+
+
+def cmd_watermark(a) -> int:
+    from folio.core import stamping as S
+    from folio.util import parse_page_ranges
+    doc = _open_doc(a)
+    if not a.text and not a.image:
+        raise ValueError("Give --text or --image")
+    color = tuple(int(a.color.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    S.add_watermark(doc, a.text or "", a.image, parse_page_ranges(a.pages, doc.page_count), size=a.size,
+                    color=color, opacity=a.opacity, angle=a.angle, behind=a.behind, position=a.position)
+    _save(doc, a.output or a.file)
+    return 0
+
+
+def cmd_number(a) -> int:
+    from folio.core import stamping as S
+    from folio.util import parse_page_ranges
+    doc = _open_doc(a)
+    text = a.format or ("<<bates>>" if a.bates_prefix is not None else "Page <<page>> of <<pages>>")
+    S.add_header_footer(doc, {a.position: text}, parse_page_ranges(a.pages, doc.page_count), size=a.size,
+                        filename=os.path.basename(a.file), bates_prefix=a.bates_prefix or "",
+                        bates_start=a.bates_start, bates_digits=a.bates_digits, skip_first=a.skip_first)
+    _save(doc, a.output or a.file)
+    return 0
+
+
+def cmd_compare(a) -> int:
+    from folio.core import compare as C
+    res = C.compare(a.old, a.new, progress=_progress)
+    print(file=sys.stderr)
+    report = C.report_text(res, a.old, a.new, limit=100000)
+    if a.report:
+        with open(a.report, "w", encoding="utf-8") as f:
+            f.write(report)
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(report)
+    if a.marked and res["changes"]:
+        os.makedirs(a.marked, exist_ok=True)
+        from pathlib import Path
+        out_a = os.path.join(a.marked, f"{Path(a.old).stem} (older, marked).pdf")
+        out_b = os.path.join(a.marked, f"{Path(a.new).stem} (newer, marked).pdf")
+        C.mark_differences(a.old, a.new, out_a, out_b, res["changes"])
+        print(out_a, out_b, sep="\n", file=sys.stderr)
+    return 0 if not res["changes"] else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -284,6 +400,73 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--separate", action="store_true", help="one file per page")
     s.add_argument("--password")
     s.set_defaults(func=cmd_extract)
+
+    s = sub.add_parser("protect", help="encrypt (AES-256) with a password to open and/or restrictions")
+    s.add_argument("file")
+    s.add_argument("-o", "--output", help="output file (default: overwrite)")
+    s.add_argument("--open-password", help="password needed to open the file")
+    s.add_argument("--permissions-password", help="password that guards the restrictions")
+    s.add_argument("--allow", help="allowed actions with --permissions-password, e.g. print,print_hq,copy,"
+                                   "annotate,form,modify,assemble,accessibility (default: print,accessibility)")
+    s.add_argument("--password", help="current password of an already protected file")
+    s.set_defaults(func=cmd_protect)
+
+    s = sub.add_parser("unprotect", help="remove passwords and restrictions")
+    s.add_argument("file")
+    s.add_argument("-o", "--output", help="output file (default: overwrite)")
+    s.add_argument("--password", help="the permissions (owner) password")
+    s.set_defaults(func=cmd_unprotect)
+
+    s = sub.add_parser("redact", help="permanently remove text matching words, a regex or patterns")
+    s.add_argument("file")
+    s.add_argument("-o", "--output", help="output file (default: overwrite)")
+    s.add_argument("--text", help="words or phrase to remove (a regex with --regex)")
+    s.add_argument("--regex", action="store_true")
+    s.add_argument("--case", action="store_true", help="match case")
+    s.add_argument("--pattern", action="append", help="built-in pattern, repeatable: email, phone, card, iban, "
+                                                      "date, afm (Greek VAT no.), adt (Greek ID card), url")
+    s.add_argument("--pages", default="all")
+    s.add_argument("--sanitize", action="store_true", help="also remove metadata, attachments, scripts")
+    s.add_argument("--password")
+    s.set_defaults(func=cmd_redact)
+
+    s = sub.add_parser("watermark", help="add a text or image watermark")
+    s.add_argument("file")
+    s.add_argument("-o", "--output", help="output file (default: overwrite)")
+    s.add_argument("--text")
+    s.add_argument("--image")
+    s.add_argument("--size", type=float, default=60)
+    s.add_argument("--color", default="#c01c1c")
+    s.add_argument("--opacity", type=float, default=0.3)
+    s.add_argument("--angle", type=float, default=45)
+    s.add_argument("--position", default="center", choices=["center", "top", "bottom", "tile"])
+    s.add_argument("--behind", action="store_true", help="behind the page content")
+    s.add_argument("--pages", default="all")
+    s.add_argument("--password")
+    s.set_defaults(func=cmd_watermark)
+
+    s = sub.add_parser("number", help="add page numbers, Bates numbers or a header/footer line")
+    s.add_argument("file")
+    s.add_argument("-o", "--output", help="output file (default: overwrite)")
+    s.add_argument("--format", help='text with tokens <<page>> <<pages>> <<label>> <<date>> <<file>> <<bates>> '
+                                    '(default: "Page <<page>> of <<pages>>")')
+    s.add_argument("--position", default="bottom-center",
+                   choices=[f"{v}-{h}" for v in ("top", "bottom") for h in ("left", "center", "right")])
+    s.add_argument("--size", type=float, default=10)
+    s.add_argument("--bates-prefix", help="Bates numbering prefix (implies <<bates>>)")
+    s.add_argument("--bates-start", type=int, default=1)
+    s.add_argument("--bates-digits", type=int, default=6)
+    s.add_argument("--skip-first", action="store_true")
+    s.add_argument("--pages", default="all")
+    s.add_argument("--password")
+    s.set_defaults(func=cmd_number)
+
+    s = sub.add_parser("compare", help="list text differences between two PDFs (exit code 1 if any)")
+    s.add_argument("old")
+    s.add_argument("new")
+    s.add_argument("--report", help="write the report to this text file")
+    s.add_argument("--marked", metavar="FOLDER", help="write copies with the differences highlighted")
+    s.set_defaults(func=cmd_compare)
     return p
 
 

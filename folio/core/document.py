@@ -127,6 +127,7 @@ class PdfDocument:
         self.saved_state_id = self.state_id if path and doc.is_pdf else -1
         self.converted_from = None if doc.is_pdf else (Path(path).suffix.lstrip(".").upper() if path else "?")
         self.security: dict | None = None  # pending encryption settings applied on save
+        self.owner_password: str | None = None  # permissions password, once the user unlocked it
         self._listeners: list[Listener] = []
 
     # ------------------------------------------------------------------ open
@@ -212,6 +213,36 @@ class PdfDocument:
     def redo_label(self) -> str:
         return self.history.redo[-1].label if self.history.redo else ""
 
+    @property
+    def encrypted_file(self) -> bool:
+        return bool(self.doc.is_pdf and (self.doc.metadata or {}).get("encryption"))
+
+    @property
+    def restricted(self) -> bool:
+        """The file restricts printing/copying/editing and was not unlocked with its permissions
+        (owner) password. Changing or removing its security needs that password first."""
+        from folio.core.protect import ALL_PERMS
+        return self.encrypted_file and (self.doc.permissions & ALL_PERMS) != ALL_PERMS
+
+    def unlock_owner(self, password: str) -> bool:
+        """Authenticate with the permissions password; True if it is correct."""
+        if bool(self.doc.authenticate(password) & 4):
+            self.owner_password = password
+            return True
+        return False
+
+    def set_security(self, settings: dict | None) -> None:
+        """Encryption to apply when saving (see core.protect.security_settings / remove_security)."""
+        self.security = settings
+        self.state_id = next(_state_ids)
+        self._notify("meta")
+
+    def _authenticate(self, doc: fitz.Document) -> None:
+        if doc.needs_pass and self.password:
+            doc.authenticate(self.password)
+        if self.owner_password:
+            doc.authenticate(self.owner_password)
+
     def page_sizes(self) -> list[tuple[float, float]]:
         """Displayed (rotation-aware) page sizes in points."""
         sizes = []
@@ -240,8 +271,7 @@ class PdfDocument:
 
     def _replace_doc(self, data: bytes) -> None:
         new = fitz.open(stream=data, filetype="pdf")
-        if new.needs_pass and self.password:
-            new.authenticate(self.password)
+        self._authenticate(new)
         old, self.doc = self.doc, new
         try:
             old.close()
@@ -362,8 +392,10 @@ class PdfDocument:
                         os.replace(tmp, target)
                     finally:
                         self.doc = fitz.open(target)
-                        if self.doc.needs_pass and self.password:
-                            self.doc.authenticate(self.password)
+                        if enc.get("encryption") not in (None, fitz.PDF_ENCRYPT_KEEP):
+                            self.password = enc.get("user_pw")
+                            self.owner_password = enc.get("owner_pw")
+                        self._authenticate(self.doc)
                         reopened = True
                 else:
                     os.replace(tmp, target)
@@ -377,8 +409,10 @@ class PdfDocument:
         self.display_name = os.path.basename(target)
         self.converted_from = None
         self.saved_state_id = self.state_id
-        if enc.get("user_pw"):
-            self.password = enc["user_pw"]
+        if enc.get("encryption") not in (None, fitz.PDF_ENCRYPT_KEEP):
+            # the file on disk now has exactly these passwords (or none)
+            self.password = enc.get("user_pw")
+            self.owner_password = enc.get("owner_pw")
         self._notify("reload" if reopened else "saved")
         return target
 
