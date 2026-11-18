@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QTimer, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QSplitter, QStackedWidget, QWidget
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout,
+                               QWidget)
 
 from folio.core import pages as core
 from folio.core.document import PdfDocument
@@ -13,15 +14,45 @@ from folio.ui.thumbs import DOC_REGISTRY, ThumbnailPanel
 
 
 class _ViewContainer(QWidget):
-    """Hosts the page view and keeps the floating find bar at the top-right."""
+    """Hosts the page view, an optional info banner, and the floating find bar at the top-right."""
 
     def __init__(self, view: PageView, parent=None):
         super().__init__(parent)
         self.view = view
-        lay = QHBoxLayout(self)
+        lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(view)
+        lay.setSpacing(0)
+        self.banner = QFrame()
+        self.banner.setProperty("ribbon", True)
+        bl = QHBoxLayout(self.banner)
+        bl.setContentsMargins(12, 6, 8, 6)
+        self.banner_icon = QLabel()
+        self.banner_text = QLabel()
+        self.banner_text.setWordWrap(True)
+        bl.addWidget(self.banner_icon)
+        bl.addWidget(self.banner_text, 1)
+        self._banner_buttons = QHBoxLayout()
+        bl.addLayout(self._banner_buttons)
+        self.banner.hide()
+        lay.addWidget(self.banner)
+        lay.addWidget(view, 1)
         self.findbar: FindBar | None = None
+
+    def show_banner(self, text: str, buttons) -> None:
+        from folio.ui import icons
+        while self._banner_buttons.count():
+            w = self._banner_buttons.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        self.banner_icon.setPixmap(icons.icon("information-outline").pixmap(18, 18))
+        self.banner_text.setText(text)
+        for i, (label, cb) in enumerate(buttons):
+            b = QPushButton(label)
+            if i == 0:
+                b.setProperty("accent", True)
+            b.clicked.connect(cb)
+            self._banner_buttons.addWidget(b)
+        self.banner.show()
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
@@ -112,6 +143,8 @@ class DocumentTab(QWidget):
             for panel in self._panels():
                 panel.model_.invalidate(targets)
         elif kind in ("structure", "reload"):
+            if kind == "reload":
+                self.hide_banner()
             for panel in self._panels():
                 panel.reset_thumbnails()
                 panel.set_current(self.view.current_page)
@@ -140,6 +173,12 @@ class DocumentTab(QWidget):
         self.sidebar.show_panel("search")
         self.search_panel.edit.setText(self.findbar.edit.text())
         self.search_panel._refill()
+
+    def show_banner(self, text: str, buttons) -> None:
+        self.container.show_banner(text, buttons)
+
+    def hide_banner(self) -> None:
+        self.container.banner.hide()
 
     def toggle_sidebar(self) -> None:
         if self.sidebar.is_open():
@@ -316,6 +355,8 @@ class DocumentTab(QWidget):
         self.pdfdoc.remove_listener(self._on_doc_changed)
         self.view.detach()
         self.pdfdoc.close()
+        for panel in self._panels():
+            panel.reset_thumbnails()  # rowCount() is now 0
 
 
 def _count(pages) -> str:

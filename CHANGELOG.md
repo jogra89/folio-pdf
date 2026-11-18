@@ -2,6 +2,32 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v0.3.0 — OCR (Recognize Text)
+
+- Three engines: **Tesseract** (most accurate, word confidences, orientation detection),
+  **built-in Tesseract** via MuPDF (works with only language files — no installation), and
+  **Windows OCR** (fastest). "Automatic" picks the best available.
+- Image clean-up before recognition: background/shadow normalisation, denoising, deskew
+  (projection-profile search with a local threshold, robust to shading and noise), automatic
+  orientation fix for sideways/upside-down scans (sets the page rotation), resolution chosen from the
+  scan's own DPI.
+- Script consistency fix: look-alike characters are mapped to the word's script (µ→μ, Latin H→Greek Η
+  inside Greek words…) so recognised Greek/Cyrillic text is searchable.
+- Windows OCR re-runs with the matching recogniser when a page is written in another selected language.
+- Invisible text layer with a glyph-less CID font (same technique as Tesseract/OCRmyPDF): exact word
+  placement (handles rotated pages, crop boxes and deskew), any script, selectable and searchable;
+  previous OCR layers can be replaced ("redo") or removed.
+- Pages are processed in parallel on all CPU cores; pages that already contain text are skipped
+  (or OCR everything / redo old OCR).
+- Recognize Text dialog (languages with filter, engine, models, options), "Make this document
+  searchable" (undoable) or save as new file; batch OCR of many files/folders; "Copy text from area"
+  tool (drag a rectangle → recognised text on the clipboard); banner on scanned documents.
+- Optional download of Tesseract "best" models for selected languages.
+- Measured accuracy on synthetic English + Greek scans (clean, noisy, skewed 2.5°, shaded,
+  150 dpi, upside-down): character error rate 0.0–0.4 % with every engine (`tests/ocr_eval.py`).
+- CLI: `folio ocr in.pdf -o out.pdf -l ell+eng [--engine --mode --dpi --pages --jobs]`,
+  `folio ocr --list-engines`.
+
 ## v0.2.0 — Organize, merge, split
 
 - **Organize Pages** view (Ctrl+Shift+O): large thumbnail grid with adjustable size; drag & drop to

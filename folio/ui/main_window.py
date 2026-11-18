@@ -196,7 +196,7 @@ class MainWindow(QMainWindow):
         self.actions["exit_presentation"].triggered.connect(self.toggle_presentation)
         self.addAction(self.actions["exit_presentation"])
         # Tools
-        tool_grp = QActionGroup(self)
+        tool_grp = self.tool_group = QActionGroup(self)
         for key, text, sc, icon in (("select", "Select Text Tool", "V", "cursor-text"),
                                     ("hand", "Hand Tool", "H", "hand-back-right-outline"),
                                     ("zoom", "Marquee Zoom Tool", "Z", "select-drag"),

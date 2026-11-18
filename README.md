@@ -3,7 +3,7 @@
 **A fast PDF reader & editor for Windows** — built from scratch to cover the everyday features of
 Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / split / convert**.
 
-> Status: **v0.2.0 — viewer + organize, merge, split.** See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
+> Status: **v0.3.0 — viewer, organize/merge/split, OCR.** See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
 
 ## Why it's fast
 
@@ -26,6 +26,20 @@ Measured on the development machine (1,500-page text PDF):
 | Zoom to 400 % (tiled) | ~15 ms |
 
 ## Features
+
+**OCR — Recognize Text (v0.3)**
+- Engines: Tesseract (most accurate), built-in Tesseract (no install needed), Windows OCR (fastest).
+- Clean-up before recognition: background/shadow removal, denoise, deskew, orientation fix.
+- Invisible, exactly placed text layer (any script) → scans become searchable and selectable.
+- All CPU cores in parallel; skips pages that already have text; batch OCR; copy text from an area.
+- Measured character error rate on degraded English + Greek scans: **0.0–0.4 %**
+  (`python tests/ocr_eval.py`):
+
+| Engine | clean | noisy | skewed | shaded | 150 dpi | upside-down |
+|---|---|---|---|---|---|---|
+| Tesseract (CLI) | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0.4 % | 0.0 % |
+| Built-in Tesseract | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 % |
+| Windows OCR | 0.5 % | 0.5 % | 0.1 % | 0.5 % | 0.4 % | 0.1 % |
 
 **Organize, merge, split (v0.2)**
 - Organize Pages grid: drag & drop reorder, drag pages between documents, drop files to insert,
@@ -78,7 +92,13 @@ python -m folio split book.pdf --bookmarks 1 -o chapters
 python -m folio split scans.pdf --blank            # split a scan batch at blank separator sheets
 python -m folio rotate doc.pdf 90 --pages 2-4
 python -m folio extract doc.pdf --pages 5-9 -o part.pdf
+python -m folio ocr scan.pdf -o searchable.pdf -l ell+eng   # all cores in parallel
+python -m folio ocr --list-engines
 ```
+
+> OCR engines: install [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) for the most
+> accurate results; without it Folio uses Windows OCR or the built-in Tesseract with downloaded
+> language files (Recognize Text dialog → *Download best models*).
 
 ## Tests
 

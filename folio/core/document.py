@@ -185,7 +185,8 @@ class PdfDocument:
     # ----------------------------------------------------------- properties
     @property
     def page_count(self) -> int:
-        return self.doc.page_count
+        # widgets of a just-closed tab may still be polished/painted before they are deleted
+        return 0 if self.doc.is_closed else self.doc.page_count
 
     @property
     def modified(self) -> bool:

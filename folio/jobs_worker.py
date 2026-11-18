@@ -40,6 +40,8 @@ def run(job_id: int, target: str, kwargs: dict, cancel_path: str | None):
             except Exception:
                 pass
 
+    if cancel_path and os.path.exists(cancel_path):  # cancelled while still queued
+        return {"ok": False, "cancelled": True}
     try:
         return {"ok": True, "result": resolve(target)(**kwargs, progress=progress)}
     except Cancelled:

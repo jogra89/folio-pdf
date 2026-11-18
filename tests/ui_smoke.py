@@ -236,6 +236,72 @@ def main() -> int:
         pump(0.05)
     check("cancel a running job", "cancelled" in jobres)
 
+    # ---- v0.3: OCR
+    import tempfile
+    from folio.ui.ocr_run import OcrRun
+    from tests.ocr_samples import TEXT_EL, TEXT_EN, cer, image_pdf, make_source_page, render_gray
+    srcdoc = fitz.open()
+    make_source_page(srcdoc, TEXT_EN)
+    make_source_page(srcdoc, TEXT_EL)
+    scan_path = image_pdf([render_gray(srcdoc[0]), render_gray(srcdoc[1])], str(jobdir / "scan.pdf"))
+    win.open_paths([scan_path])
+    stab = win.tab()
+    pump(1.0)
+    check("scanned-document banner", stab.container.banner.isVisible())
+    shot(win, "11_scanned_banner")
+    from folio.ui.dialogs.ocr import OcrDialog
+    dlg = OcrDialog(win.settings, 2, 0, [0], 2, win)
+    n_langs = dlg.opts.lang_list.count()
+    picked = dlg.opts.languages()
+    dlg.deleteLater()
+    check("OCR dialog lists languages", n_langs > 2, f"{n_langs} languages, default {picked}")
+    fd, outp = tempfile.mkstemp(suffix=".pdf")
+    os.close(fd)
+    run = OcrRun(win.jobs, scan_path, outp, [0, 1], {"engine": "auto", "langs": ["ell", "eng"]})
+    res = {}
+    run.finished.connect(lambda s: res.setdefault("ok", s))
+    run.failed.connect(lambda e: res.setdefault("err", e))
+    t0 = time.perf_counter()
+    run.start()
+    while not res and time.perf_counter() - t0 < 120:
+        pump(0.05)
+    summary = res.get("ok", {})
+    if summary:
+        stab.pdfdoc.replace_with(Path(outp).read_bytes(), "Recognize text")
+    check("OCR run in app (2 pages, parallel)", summary.get("pages") == 2,
+          f"{time.perf_counter() - t0:.1f}s, words={summary.get('words')}, conf={summary.get('conf')} {res.get('err', '')}")
+    wait_idle(stab.view)
+    ocr_cer = cer(TEXT_EL, stab.pdfdoc.doc[1].get_text())
+    check("OCR accuracy (Greek page)", ocr_cer < 0.02, f"CER {ocr_cer * 100:.2f}%")
+    stab.search.start(SearchOptions("μισθωμα"))
+    while stab.search.running:
+        pump(0.05)
+    check("search finds OCR'd Greek text", len(stab.search.hits) > 0, f"{len(stab.search.hits)} hits")
+    stab.view.goto_page(1)
+    wait_idle(stab.view)
+    shot(win, "12_after_ocr_search")
+    win.actions["undo"].trigger()
+    check("undo OCR", not stab.pdfdoc.doc[0].get_text().strip())
+    # copy text from an area of the scanned page
+    win.set_tool("ocr_area")
+    v2 = stab.view
+    v2.goto_page(0)
+    wait_idle(v2)
+    QApplication.clipboard().setText("")
+    a = v2.page_point_to_view(0, (50, 60)).toPoint()
+    b = v2.page_point_to_view(0, (545, 140)).toPoint()
+    QTest.mousePress(v2.viewport(), Qt.LeftButton, Qt.NoModifier, a)
+    QTest.mouseMove(v2.viewport(), (a + b) / 2)
+    QTest.mouseMove(v2.viewport(), b)
+    QTest.mouseRelease(v2.viewport(), Qt.LeftButton, Qt.NoModifier, b)
+    t0 = time.perf_counter()
+    while not QApplication.clipboard().text() and time.perf_counter() - t0 < 30:
+        pump(0.05)
+    clip = QApplication.clipboard().text()
+    check("copy text from area (OCR)", "Invoice" in clip, repr(clip[:50]))
+    win.set_tool("select")
+    win.close_tab(win.tabs.currentIndex())
+
     # dark theme + night mode
     win.set_theme("dark")
     win.actions["color_dark"].trigger()

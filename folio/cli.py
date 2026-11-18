@@ -11,7 +11,30 @@ import sys
 
 from folio import __version__
 
-COMMANDS = {"info", "text", "merge", "split", "rotate", "delete", "extract"}
+COMMANDS = {"info", "text", "merge", "split", "rotate", "delete", "extract", "ocr"}
+
+
+def cmd_ocr(a) -> int:
+    from folio.core.ocr.engines import available_engines
+    if a.list_engines:
+        for e in available_engines():
+            langs = e.languages()
+            print(f"{e.id:10} {e.name}  ({len(langs)} languages: {', '.join(langs[:12])}{'…' if len(langs) > 12 else ''})")
+        return 0
+    if not a.file:
+        raise ValueError("input file required")
+    import pymupdf as fitz
+    from folio.core.ocr.pipeline import ocr_document
+    from folio.util import parse_page_ranges
+    n = fitz.open(a.file).page_count
+    pages = parse_page_ranges(a.pages, n) if a.pages else None
+    opts = {"engine": a.engine, "langs": a.lang.split("+"), "dpi": a.dpi, "mode": a.mode, "model": a.model,
+            "deskew": not a.no_deskew, "autorotate": not a.no_rotate, "clean": not a.no_clean}
+    res = ocr_document(a.file, a.output or a.file, opts, pages=pages, workers=a.jobs, password=a.password,
+                       progress=_progress)
+    print()
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
 
 
 def _progress(cur: int, total: int, msg: str = "") -> None:
@@ -171,6 +194,24 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("-o", "--output", help="output file (default: overwrite)")
         s.add_argument("--password")
         s.set_defaults(func=fn)
+
+    s = sub.add_parser("ocr", help="recognize text: make scanned PDFs searchable")
+    s.add_argument("file", nargs="?")
+    s.add_argument("-o", "--output", help="output file (default: overwrite the input)")
+    s.add_argument("-l", "--lang", default="eng", help='languages, e.g. "ell+eng"')
+    s.add_argument("--engine", default="auto", choices=["auto", "tesseract", "mupdf", "windows"])
+    s.add_argument("--model", default="auto", choices=["auto", "system", "best", "fast"])
+    s.add_argument("--mode", default="skip", choices=["skip", "redo", "force"],
+                   help="skip pages with text / redo old OCR / OCR all pages")
+    s.add_argument("--dpi", default="auto")
+    s.add_argument("--pages", help='e.g. "1-10"')
+    s.add_argument("--jobs", type=int, help="parallel worker processes (default: cores - 1)")
+    s.add_argument("--no-deskew", action="store_true")
+    s.add_argument("--no-rotate", action="store_true")
+    s.add_argument("--no-clean", action="store_true")
+    s.add_argument("--list-engines", action="store_true", help="show available engines and languages")
+    s.add_argument("--password")
+    s.set_defaults(func=cmd_ocr)
 
     s = sub.add_parser("extract", help="extract pages into a new PDF")
     s.add_argument("file")
