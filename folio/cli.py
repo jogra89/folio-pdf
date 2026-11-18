@@ -11,7 +11,44 @@ import sys
 
 from folio import __version__
 
-COMMANDS = {"info", "text", "merge", "split", "rotate", "delete", "extract", "ocr"}
+COMMANDS = {"info", "text", "merge", "split", "rotate", "delete", "extract", "ocr", "convert", "create", "compress"}
+
+
+def cmd_convert(a) -> int:
+    import pymupdf as fitz
+    from folio.core.convert.export import export_document
+    from folio.util import parse_page_ranges
+    fmt = a.to or os.path.splitext(a.output)[1].lstrip(".")
+    pages = parse_page_ranges(a.pages, fitz.open(a.file).page_count) if a.pages else None
+    opts = {}
+    if a.dpi and fmt in ("png", "jpg", "jpeg", "tiff", "webp"):
+        opts["dpi"] = a.dpi
+    res = export_document(a.file, a.output, fmt, pages=pages, password=a.password, options=opts, progress=_progress)
+    print()
+    for f in res.get("files") or [res["output"]]:
+        print(f)
+    return 0
+
+
+def cmd_create(a) -> int:
+    from folio.core.convert.create import create_pdf
+    res = create_pdf(a.files, a.output, combine=not a.separate, options={"paper": a.paper}, progress=_progress)
+    print()
+    for f in res["files"]:
+        print(f)
+    for e in res["errors"]:
+        print("error:", e, file=sys.stderr)
+    return 1 if res["errors"] else 0
+
+
+def cmd_compress(a) -> int:
+    from folio.core.optimize import compress
+    from folio.util import human_size
+    res = compress(a.file, a.output or a.file, preset=a.preset, engine=a.engine, gray=a.gray,
+                   strip_metadata=a.strip_metadata, password=a.password, progress=_progress)
+    print(f"\n{res['output']}: {human_size(res['before'])} -> {human_size(res['after'])} "
+          f"({res['saved_pct']}% smaller, {res['engine']})")
+    return 0
 
 
 def cmd_ocr(a) -> int:
@@ -212,6 +249,33 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--list-engines", action="store_true", help="show available engines and languages")
     s.add_argument("--password")
     s.set_defaults(func=cmd_ocr)
+
+    s = sub.add_parser("convert", help="export a PDF to docx, xlsx, pptx, png, jpg, tiff, txt, html, md, json, pdfa")
+    s.add_argument("file")
+    s.add_argument("-o", "--output", required=True, help="output file (format taken from the extension)")
+    s.add_argument("--to", help="format when it differs from the extension (e.g. pdfa, images)")
+    s.add_argument("--pages")
+    s.add_argument("--dpi", type=int, help="image resolution")
+    s.add_argument("--password")
+    s.set_defaults(func=cmd_convert)
+
+    s = sub.add_parser("create", help="create PDF from Office files, images, web pages, text, e-books")
+    s.add_argument("files", nargs="+", help="files or http(s) URLs")
+    s.add_argument("-o", "--output", required=True)
+    s.add_argument("--separate", action="store_true", help="one PDF per input (next to --output)")
+    s.add_argument("--paper", default="fit", choices=["fit", "A4", "Letter", "A3", "A5", "Legal"],
+                   help="page size for images")
+    s.set_defaults(func=cmd_create)
+
+    s = sub.add_parser("compress", help="make a PDF smaller")
+    s.add_argument("file")
+    s.add_argument("-o", "--output", help="output file (default: overwrite)")
+    s.add_argument("--preset", default="ebook", choices=["screen", "ebook", "printer", "lossless"])
+    s.add_argument("--engine", default="auto", choices=["auto", "folio", "ghostscript"])
+    s.add_argument("--gray", action="store_true")
+    s.add_argument("--strip-metadata", action="store_true")
+    s.add_argument("--password")
+    s.set_defaults(func=cmd_compress)
 
     s = sub.add_parser("extract", help="extract pages into a new PDF")
     s.add_argument("file")

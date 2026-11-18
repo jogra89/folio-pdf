@@ -57,8 +57,22 @@ def sanitize_toc(toc: list[list]) -> list[list]:
 
 
 def open_any(path: str, password: str | None = None) -> fitz.Document:
-    """Open any MuPDF-supported file as a PDF document (images, XPS, EPUB... are converted)."""
+    """Open any supported file as a PDF document (images, XPS, EPUB, Office, HTML, text are converted)."""
+    from folio.util import HTML_EXTS, OFFICE_EXTS, TEXT_EXTS
     ext = Path(path).suffix.lower()
+    if ext in OFFICE_EXTS | HTML_EXTS | TEXT_EXTS or ext in (".csv", ".odt", ".ods", ".odp"):
+        import tempfile
+        from folio.core.convert.create import any_to_pdf
+        fd, tmp = tempfile.mkstemp(suffix=".pdf", prefix="folio-conv-")
+        os.close(fd)
+        try:
+            any_to_pdf(path, tmp)
+            return fitz.open(stream=Path(tmp).read_bytes(), filetype="pdf")
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
     doc = fitz.open(path)
     if doc.needs_pass:
         if not password or not doc.authenticate(password):

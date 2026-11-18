@@ -49,9 +49,11 @@ def make_text_pdf(path: Path | None = None, pages: int = 24) -> Path:
     p0.insert_link({"kind": fitz.LINK_GOTO, "from": fitz.Rect(54, 788, 150, 804), "page": 2, "to": fitz.Point(0, 0)})
     p0.insert_text((200, 800), "example.com", fontsize=11, color=(0, 0, 1), **fk)
     p0.insert_link({"kind": fitz.LINK_URI, "from": fitz.Rect(198, 788, 270, 804), "uri": "https://example.com"})
-    doc.set_toc([[1, f"Chapter {i + 1}", i + 1] for i in range(pages)] + [[2, "Greek section", 3]])
-    doc[5].set_rotation(90)
-    doc[12].set_cropbox(fitz.Rect(30, 30, 565, 812))
+    doc.set_toc([[1, f"Chapter {i + 1}", i + 1] for i in range(pages)] + ([[2, "Greek section", 3]] if pages > 2 else []))
+    if pages > 5:
+        doc[5].set_rotation(90)
+    if pages > 12:
+        doc[12].set_cropbox(fitz.Rect(30, 30, 565, 812))
     doc.set_metadata({"title": "Folio sample", "author": "Folio tests", "subject": "Testing"})
     doc.save(path, garbage=3, deflate=True)
     return path

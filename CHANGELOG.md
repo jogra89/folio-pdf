@@ -2,6 +2,25 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v0.4.0 — Convert, create, compress
+
+- **Export** (background jobs, page ranges): Word (layout-preserving, pdf2docx), Excel (tables → sheets,
+  real numbers, optional surrounding text), PowerPoint (one slide per page, editable text boxes over a
+  text-free background), images (PNG/JPEG/TIFF multi-page/WebP, DPI, quality, grayscale), plain text,
+  HTML, Markdown (layout analysis), JSON (text with fonts and positions), PDF/A-2b (Ghostscript), and
+  extraction of embedded images at original quality.
+- **Create PDF** from Word/Excel/PowerPoint/OpenDocument (Microsoft Office for best fidelity, LibreOffice
+  fallback), web pages and HTML (Microsoft Edge headless), images (JPEGs embedded untouched, EXIF
+  rotation, paper size and margins), text, XPS/EPUB/MOBI/FB2/CBZ/SVG; combine into one PDF or one PDF per
+  file; create from a clipboard image. "Combine files" now accepts all of these too.
+- **Compress**: presets (screen 96 dpi, balanced 150 dpi, print 300 dpi, lossless) with image
+  downsampling/recompression, font subsetting, duplicate-object removal and object streams; optional
+  grayscale and metadata removal; "automatic" also tries Ghostscript for documents without forms and keeps
+  the smaller result; never makes a file bigger; replaces the open document (undoable) or saves a copy.
+- Exported text never contains no-break spaces from badly encoded PDFs; table cells are read in proper
+  reading order.
+- CLI: `folio convert`, `folio create`, `folio compress`.
+
 ## v0.3.0 — OCR (Recognize Text)
 
 - Three engines: **Tesseract** (most accurate, word confidences, orientation detection),

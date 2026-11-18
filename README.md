@@ -3,7 +3,7 @@
 **A fast PDF reader & editor for Windows** — built from scratch to cover the everyday features of
 Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / split / convert**.
 
-> Status: **v0.3.0 — viewer, organize/merge/split, OCR.** See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
+> Status: **v0.4.0 — viewer, organize/merge/split, OCR, convert/compress.** See [CHANGELOG.md](CHANGELOG.md) and the roadmap below.
 
 ## Why it's fast
 
@@ -26,6 +26,13 @@ Measured on the development machine (1,500-page text PDF):
 | Zoom to 400 % (tiled) | ~15 ms |
 
 ## Features
+
+**Convert, create, compress (v0.4)**
+- Export to Word, Excel, PowerPoint, images (PNG/JPEG/TIFF/WebP), text, HTML, Markdown, JSON, PDF/A;
+  extract embedded images.
+- Create PDFs from Office documents (via Microsoft Office or LibreOffice), web pages / HTML (via Edge),
+  images, text and e-books — or from a clipboard image.
+- Compress with presets (screen / balanced / print / lossless), optional Ghostscript pass, never bigger.
 
 **OCR — Recognize Text (v0.3)**
 - Engines: Tesseract (most accurate), built-in Tesseract (no install needed), Windows OCR (fastest).
@@ -94,6 +101,10 @@ python -m folio rotate doc.pdf 90 --pages 2-4
 python -m folio extract doc.pdf --pages 5-9 -o part.pdf
 python -m folio ocr scan.pdf -o searchable.pdf -l ell+eng   # all cores in parallel
 python -m folio ocr --list-engines
+python -m folio convert report.pdf -o report.docx          # also .xlsx .pptx .png .txt .html .md .json
+python -m folio convert report.pdf -o archive.pdf --to pdfa
+python -m folio create letter.docx photo.jpg https://example.com -o bundle.pdf
+python -m folio compress big.pdf -o small.pdf --preset ebook
 ```
 
 > OCR engines: install [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) for the most

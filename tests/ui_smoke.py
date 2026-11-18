@@ -302,6 +302,53 @@ def main() -> int:
     win.set_tool("select")
     win.close_tab(win.tabs.currentIndex())
 
+    # ---- v0.4: convert, create, compress
+    from folio.ui.dialogs.convert import CompressDialog, CreatePdfDialog, ExportDialog
+    from folio.ui.features.convert import EXPORTS
+    tab = win.tab()
+    built = 0
+    for key, *_ in EXPORTS:
+        d = ExportDialog(key, tab.pdfdoc, 0, [0], win.settings, win)
+        built += bool(d.output.text())
+        d.deleteLater()
+    CreatePdfDialog(win.settings, None, win).deleteLater()
+    CompressDialog(tab.pdfdoc, 1000, win).deleteLater()
+    check("convert dialogs build", built == len(EXPORTS), f"{built}/{len(EXPORTS)}")
+    check("convert ribbon category", "convert" in win.ribbon.categories())
+
+    def run_job(target, **kw):
+        out = {}
+        j = win.jobs.submit(target, "test", **kw)
+        j.finished.connect(lambda r: out.setdefault("ok", r))
+        j.failed.connect(lambda e: out.setdefault("err", e))
+        t = time.perf_counter()
+        while not out and time.perf_counter() - t < 120:
+            pump(0.05)
+        return out, time.perf_counter() - t
+
+    out, dt = run_job("folio.core.convert.export:export_document", input_path=str(sample),
+                      output_path=str(jobdir / "export.docx"), fmt="docx", pages=[0, 1, 2])
+    check("export to Word (3 pages)", "ok" in out and os.path.exists(jobdir / "export.docx"),
+          f"{dt:.1f}s {out.get('err', '')}")
+    out, dt = run_job("folio.core.convert.export:export_document", input_path=str(sample),
+                      output_path=str(jobdir / "export.xlsx"), fmt="xlsx", pages=[0])
+    check("export to Excel", "ok" in out, f"{dt:.1f}s {out.get('err', '')}")
+    out, dt = run_job("folio.core.optimize:compress", input_path=str(sample), output_path=str(jobdir / "small.pdf"),
+                      preset="screen")
+    r = out.get("ok", {})
+    check("compress job", "ok" in out and r["after"] <= r["before"],
+          f"{r.get('before')} -> {r.get('after')} bytes via {r.get('engine')} in {dt:.1f}s {out.get('err', '')}")
+    from PySide6.QtGui import QColor, QImage
+    img = QImage(400, 300, QImage.Format_RGB32)
+    img.fill(QColor("#4f46e5"))
+    QApplication.clipboard().setImage(img)
+    n_tabs = win.tabs.count()
+    win.actions["create_clipboard"].trigger()
+    pump(0.3)
+    check("create PDF from clipboard image", win.tabs.count() == n_tabs + 1 and win.tab().pdfdoc.page_count == 1)
+    win.tab().pdfdoc.saved_state_id = win.tab().pdfdoc.state_id  # don't prompt on close
+    win.close_tab(win.tabs.currentIndex())
+
     # dark theme + night mode
     win.set_theme("dark")
     win.actions["color_dark"].trigger()
