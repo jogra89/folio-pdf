@@ -1,0 +1,23 @@
+# Core (viewer/editor)
+PySide6-Essentials==6.12.0
+PyMuPDF==2.1
+qtawesome==1.4.2
+numpy==2.4.6
+opencv-python-headless==5.1.0.95
+Pillow==13.0.0
+# Conversion
+pdf2docx==0.5.13
+python-docx==1.2.0
+openpyxl==3.1.5
+python-pptx==1.0.2
+pymupdf4llm==2.1
+# Windows built-in OCR engine (optional, Windows 10/11 only)
+winrt-runtime==4.2.0; sys_platform == "win32"
+winrt-Windows.Media.Ocr; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging; sys_platform == "win32"
+winrt-Windows.Storage.Streams; sys_platform == "win32"
+winrt-Windows.Globalization; sys_platform == "win32"
+winrt-Windows.Foundation; sys_platform == "win32"
+winrt-Windows.Foundation.Collections; sys_platform == "win32"
+# Dev
+pytest==9.2.0

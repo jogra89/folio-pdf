@@ -1,0 +1,25 @@
+Folio - a fast PDF reader & editor
+Copyright (C) 2026 Folio contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+Full license text: https://www.gnu.org/licenses/agpl-3.0.txt
+
+Why AGPL: Folio is built on PyMuPDF/MuPDF (Artifex), which is licensed under
+the GNU AGPL v3 (or a commercial license from Artifex). Distributing Folio
+therefore requires AGPL-compatible terms.
+
+Third-party components keep their own licenses: Qt for Python / PySide6 (LGPLv3),
+QtAwesome + Material Design Icons (MIT / Apache 2.0), NumPy (BSD), OpenCV (Apache 2.0),
+Pillow (HPND), pdf2docx (MIT), python-docx / python-pptx (MIT), openpyxl (MIT),
+Tesseract OCR (Apache 2.0), PyWinRT (MIT).

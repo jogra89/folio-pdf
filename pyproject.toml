@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "folio-pdf"
+dynamic = ["version"]
+description = "Folio - a fast PDF reader & editor with excellent OCR, merge/split, conversion, comments, forms and signing"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AGPL-3.0-or-later" }
+authors = [{ name = "Folio contributors" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Environment :: X11 Applications :: Qt",
+    "Topic :: Office/Business",
+]
+dependencies = [
+    "PySide6-Essentials>=6.6",
+    "PyMuPDF>=1.24",
+    "qtawesome>=1.3",
+    "numpy>=1.24",
+    "opencv-python-headless>=4.8",
+    "Pillow>=10",
+]
+
+[project.optional-dependencies]
+convert = ["pdf2docx>=0.5.8", "python-docx>=1.1", "openpyxl>=3.1", "python-pptx>=0.6.23", "pymupdf4llm>=0.0.17"]
+windows-ocr = [
+    "winrt-runtime",
+    "winrt-Windows.Media.Ocr",
+    "winrt-Windows.Graphics.Imaging",
+    "winrt-Windows.Storage.Streams",
+    "winrt-Windows.Globalization",
+    "winrt-Windows.Foundation",
+    "winrt-Windows.Foundation.Collections",
+]
+dev = ["pytest>=8"]
+
+[project.scripts]
+folio = "folio.cli:main"
+
+[project.gui-scripts]
+folio-gui = "folio.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "folio.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["folio*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
