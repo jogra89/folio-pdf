@@ -7,6 +7,8 @@ qtawesome==1.4.2
 numpy==2.4.6
 opencv-python-headless==5.1.0.95
 Pillow==13.0.0
+# Neural OCR (Folio AI)
+onnxruntime==1.32.0
 # Conversion
 pdf2docx==0.5.13
 python-docx==1.2.0

@@ -49,8 +49,8 @@ def make_icon() -> Path:
     large = QImage(164, 314, QImage.Format_RGB32)
     p = QPainter(large)
     grad = QLinearGradient(0, 0, 164, 314)
-    grad.setColorAt(0.0, QColor("#6d63ff"))
-    grad.setColorAt(1.0, QColor("#3a2bd1"))
+    grad.setColorAt(0.0, QColor("#a678f5"))
+    grad.setColorAt(1.0, QColor("#5a1fc4"))
     p.fillRect(0, 0, 164, 314, grad)
     p.drawImage(22, 90, paint_icon(120).toImage())
     p.end()
@@ -101,8 +101,21 @@ def fetch_tessdata() -> Path:
     return dest
 
 
+def fetch_ocr_models() -> Path:
+    """Folio AI's neural OCR models into build/ocr_models."""
+    from folio.core.ocr import neural
+    dest = BUILD / "ocr_models"
+    dest.mkdir(parents=True, exist_ok=True)
+    neural.download()
+    for name in neural.URLS:
+        if not (dest / name).exists():
+            shutil.copy2(neural.model_path(name), dest / name)
+    return dest
+
+
 if __name__ == "__main__":
     BUILD.mkdir(exist_ok=True)
     print(make_icon())
     print(make_version_file())
     print(fetch_tessdata())
+    print(fetch_ocr_models())

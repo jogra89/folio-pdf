@@ -10,14 +10,14 @@ BUILD = os.path.join(HERE, "build")
 
 hidden = []
 for pkg in ("folio", "winrt", "pdf2docx", "pymupdf4llm", "pymupdf.layout", "docx", "pptx", "openpyxl",
-            "qtawesome"):
+            "qtawesome", "onnxruntime"):
     try:
         hidden += collect_submodules(pkg)
     except Exception:
         pass
 hidden += ["PySide6.QtPrintSupport", "PySide6.QtNetwork", "PySide6.QtSvg"]
 
-datas = [(os.path.join(BUILD, "tessdata"), "tessdata")]
+datas = [(os.path.join(BUILD, "tessdata"), "tessdata"), (os.path.join(BUILD, "ocr_models"), "ocr_models")]
 for pkg in ("qtawesome", "docx", "pptx", "pymupdf4llm", "pdf2docx"):
     datas += collect_data_files(pkg)
 datas += collect_data_files("pymupdf", subdir="layout")  # pymupdf-layout's ONNX models + configs

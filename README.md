@@ -3,7 +3,7 @@
 **A fast PDF reader & editor for Windows** — built from scratch to cover the everyday features of
 Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / split / convert**.
 
-> Status: **v1.0.0 — Windows installer.** Viewer, organize/merge/split, OCR, convert/compress, comments,
+> Status: **v1.1.0 — Folio AI OCR, new layout.** Viewer, organize/merge/split, OCR, convert/compress, comments,
 > forms, Fill & Sign, edit, protect & redact, compare, measure. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Install (Windows 10 / 11, 64-bit)
@@ -64,7 +64,8 @@ Measured on the development machine (1,500-page text PDF):
 - Compress with presets (screen / balanced / print / lossless), optional Ghostscript pass, never bigger.
 
 **OCR — Recognize Text (v0.3)**
-- Engines: Tesseract (most accurate), built-in Tesseract (no install needed), Windows OCR (fastest).
+- **Folio AI** (default): neural text detection + Greek and Latin readers that check each other; offline.
+  Also Tesseract (other alphabets), built-in Tesseract, Windows OCR (fastest).
 - Clean-up before recognition: background/shadow removal, denoise, deskew, orientation fix.
 - Invisible, exactly placed text layer (any script) → scans become searchable and selectable.
 - All CPU cores in parallel; skips pages that already have text; batch OCR; copy text from an area.

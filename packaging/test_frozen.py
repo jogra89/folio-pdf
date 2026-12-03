@@ -50,10 +50,10 @@ def main(app_dir: str) -> int:
     make_source_page(src, TEXT_EN)
     make_source_page(src, TEXT_EL)
     scan = image_pdf([render_gray(src[0]), render_gray(src[1])], str(work / "scan.pdf"))
-    r, dt = run("ocr", scan, "-o", work / "ocr.pdf", "-l", "ell+eng", "--engine", "mupdf", "--jobs", "2")
+    r, dt = run("ocr", scan, "-o", work / "ocr.pdf", "-l", "ell+eng", "--engine", "folio", "--jobs", "2")
     text = fitz.open(work / "ocr.pdf")[1].get_text() if (work / "ocr.pdf").exists() else ""
     err = cer(TEXT_EL, text) if text else 1.0
-    check("OCR with bundled models (parallel workers)", r.returncode == 0 and err < 0.03,
+    check("Folio AI OCR with bundled models (parallel workers)", r.returncode == 0 and err < 0.03,
           f"{dt:.1f}s, Greek CER {err * 100:.2f}% {r.stderr.strip()[-200:]}")
     r, dt = run("convert", sample, "-o", work / "out.docx", "--pages", "1-2")
     check("export to Word", r.returncode == 0 and (work / "out.docx").exists(), f"{dt:.1f}s {r.stderr.strip()[-200:]}")

@@ -5,7 +5,7 @@ import qtawesome as qta
 import shiboken6
 from PySide6.QtGui import QIcon
 
-_colors = {"normal": "#3d4149", "disabled": "#b4b7bd", "active": "#4f46e5"}
+_colors = {"normal": "#3d4149", "disabled": "#b4b7bd", "active": "#6d28d9"}
 _bound: list[tuple[object, str]] = []
 _cache: dict[tuple[str, str], QIcon] = {}
 

@@ -112,6 +112,8 @@ class _PreviewDialog(QDialog):
         raise NotImplementedError
 
     def _update_preview(self) -> None:
+        if self.pdfdoc.doc.is_closed:
+            return
         self._valid()
         pm = page_preview(self.pdfdoc.doc, self.current, lambda d: self.apply_to(d, [0], preview=True),
                           max(260, self.preview.width() - 16), max(340, self.preview.height() - 16))

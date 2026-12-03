@@ -2,6 +2,18 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v1.1.0 — Folio AI OCR and a new look
+
+- **Folio AI**, a new OCR engine and the default. A neural text finder plus separate Greek and Latin readers
+  that check each other word by word, so Greek Α and Latin A never get mixed up (search works). On the new
+  56-page benchmark (`tests/ocr_bench.py`: clean, noisy, 150 dpi, heavy JPEG, blur, shadow, skew, phone photo)
+  it keeps about the same low error on every kind of scan, where Tesseract rises to 10 % on poor scans.
+  Offline, CPU only, word positions for search; models are bundled in the installer. Tesseract remains for
+  other alphabets.
+- **New layout**: Home and Tools tabs, a Tools page with every tool in groups and a search box, a tool list on
+  the right of every document (choose its tools, hide it with Shift+F4), one tool bar per opened tool.
+- **New logo** and purple accent colour.
+
 ## v1.0.0 — Windows installer
 
 - **`Folio-Setup-1.0.0.exe`**: a standard Windows 10/11 (64-bit) installer. Installs per user without

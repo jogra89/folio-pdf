@@ -7,9 +7,9 @@ from urllib.parse import urlparse
 import pymupdf as fitz
 from PySide6.QtCore import QFileSystemWatcher, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QHeaderView, QInputDialog,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog,
                                QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QSizePolicy,
-                               QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget, QToolBar,
+                               QStackedWidget, QTableWidget, QTableWidgetItem, QToolBar,
                                QToolButton, QVBoxLayout, QWidget)
 
 from folio import APP_NAME, __version__
@@ -19,6 +19,7 @@ from folio.ui.appicon import app_icon
 from folio.ui.command_palette import CommandPalette
 from folio.ui.doc_tab import DocumentTab
 from folio.ui.home import HomeView
+from folio.ui.doctabs import DocTabs
 from folio.ui.ribbon import Ribbon
 from folio.util import IMAGE_EXTS, MUPDF_DOC_EXTS, human_size, reveal_in_file_manager
 
@@ -56,7 +57,7 @@ class MainWindow(QMainWindow):
         self._build_statusbar()
         from folio.ui.features import install_all
         install_all(self)
-        self.ribbon.set_category("view")
+        self._build_tools()
 
         self._watcher = QFileSystemWatcher(self)
         self._watcher.fileChanged.connect(self._file_changed)
@@ -72,16 +73,60 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.home = HomeView(self.settings)
         self.home.openPath.connect(lambda p: self.open_paths([p]))
-        self.tabs = QTabWidget()
-        self.tabs.setDocumentMode(True)
-        self.tabs.setTabsClosable(True)
-        self.tabs.setMovable(True)
-        self.tabs.setElideMode(Qt.ElideMiddle)
+        self.tabs = DocTabs()
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(self._on_tab_changed)
+        self.tabs.bar.tabBarClicked.connect(lambda i: i >= 0 and self.show_document())
         self.stack.addWidget(self.home)
         self.stack.addWidget(self.tabs)
-        self.setCentralWidget(self.stack)
+        host = QWidget()
+        self._host_lay = QHBoxLayout(host)
+        self._host_lay.setContentsMargins(0, 0, 0, 0)
+        self._host_lay.setSpacing(0)
+        self._host_lay.addWidget(self.stack, 1)
+        self.setCentralWidget(host)
+        self.tools_view = None
+        self.tools_pane = None
+
+    def _build_tools(self) -> None:
+        """The Tools page and the tool list on the right (after all features are installed)."""
+        from folio.ui.toolcenter import ToolsPane, ToolsView
+        self.tools_pane = ToolsPane(self)
+        self._host_lay.addWidget(self.tools_pane)
+        self.tools_view = ToolsView(self)
+        self.stack.addWidget(self.tools_view)
+        self.tools_pane.rebuild()
+        self.ribbon.closed.connect(self._tool_closed)
+        self.stack.currentChanged.connect(lambda _i: self._sync_mode())
+        self._sync_mode()
+
+    def _tool_closed(self) -> None:
+        self.tools_pane.mark(None)
+        self.set_tool("select")
+
+    def show_tools(self) -> None:
+        self.stack.setCurrentWidget(self.tools_view)
+        self._update_ui()
+
+    def show_document(self) -> None:
+        if self.tabs.count():
+            self.stack.setCurrentWidget(self.tabs)
+            self._update_ui()
+
+    def _sync_mode(self) -> None:
+        """Home and Tools are full pages: the document tool bars only belong to documents."""
+        w = self.stack.currentWidget()
+        doc = w is self.tabs
+        self.home_btn.setChecked(w is self.home)
+        self.tools_btn.setChecked(w is self.tools_view)
+        self.main_toolbar.setVisible(doc and self._presentation is None)
+        self.ribbon.setVisible(doc and self.ribbon.current is not None and self._presentation is None)
+        self.tools_pane.setVisible(w is not self.home and self._presentation is None)
+        bar = self.tabs.bar
+        if bar.property("inactive") != (not doc):
+            bar.setProperty("inactive", not doc)
+            bar.style().unpolish(bar)
+            bar.style().polish(bar)
 
     def add_action(self, key: str, text: str, slot=None, shortcut=None, icon: str | None = None,
                    tip: str | None = None, checkable: bool = False, category: str = "",
@@ -186,6 +231,10 @@ class MainWindow(QMainWindow):
           "view-grid-outline", category="View")
         A("bookmarks", "&Bookmarks", lambda: self._show_panel("outline"), "Ctrl+Alt+B",
           "bookmark-multiple-outline", category="View", keywords="outline toc contents")
+        A("tools_page", "All &Tools", self.show_tools, "Ctrl+Alt+Home", "toolbox-outline", category="View",
+          needs_doc=False)
+        A("tools_pane", "Tool &List on the Right", lambda: self.tools_pane.toggle(), "Shift+F4", "dock-right",
+          category="View")
         A("fullscreen", "&Full Screen", self.toggle_fullscreen, "F11", "fullscreen", checkable=False,
           category="View", needs_doc=False)
         A("presentation", "&Presentation Mode", self.toggle_presentation, "Ctrl+L", "presentation",
@@ -265,7 +314,7 @@ class MainWindow(QMainWindow):
         sub = m.addMenu("Page &Colors")
         sub.addActions([a["color_normal"], a["color_dark"], a["color_sepia"]])
         m.addSeparator()
-        m.addActions([a["sidebar"], a["thumbnails"], a["bookmarks"]])
+        m.addActions([a["sidebar"], a["tools_pane"], a["tools_page"], a["thumbnails"], a["bookmarks"]])
         m.addSeparator()
         sub = m.addMenu("T&heme")
         sub.addActions([a["theme_system"], a["theme_light"], a["theme_dark"]])
@@ -288,12 +337,30 @@ class MainWindow(QMainWindow):
 
     def _build_toolbars(self) -> None:
         a = self.actions
+        head = self.header = QToolBar("Tabs")
+        head.setObjectName("header_toolbar")
+        head.setProperty("header", True)
+        head.setMovable(False)
+        self.home_btn, self.tools_btn = QToolButton(), QToolButton()
+        for btn, text, slot in ((self.home_btn, "Home", self.show_home), (self.tools_btn, "Tools", self.show_tools)):
+            btn.setText(text)
+            btn.setCheckable(True)
+            btn.setProperty("headtab", True)
+            btn.clicked.connect(lambda _c=False, f=slot: (f(), self._sync_mode()))
+            head.addWidget(btn)
+        head.addSeparator()
+        self.tabs.bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        head.addWidget(self.tabs.bar)
+        head.addAction(a["palette"])
+        head.addAction(a["toggle_theme"])
+        self.addToolBar(Qt.TopToolBarArea, head)
+        self.addToolBarBreak()
         tb = self.main_toolbar = QToolBar("Main")
         tb.setObjectName("main_toolbar")
         tb.setMovable(False)
         tb.setIconSize(QSize(20, 20))
         self.addToolBar(Qt.TopToolBarArea, tb)
-        tb.addActions([a["home"], a["open"], a["save"], a["print"]])
+        tb.addActions([a["open"], a["save"], a["print"]])
         tb.addSeparator()
         tb.addActions([a["undo"], a["redo"]])
         tb.addSeparator()
@@ -329,8 +396,7 @@ class MainWindow(QMainWindow):
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb.addWidget(spacer)
         tb.addAction(a["find"])
-        tb.addAction(a["palette"])
-        tb.addAction(a["toggle_theme"])
+        tb.addAction(a["tools_pane"])
         self.addToolBarBreak()
         self.ribbon = Ribbon(self)
         self.addToolBar(Qt.TopToolBarArea, self.ribbon)
@@ -347,7 +413,7 @@ class MainWindow(QMainWindow):
         """Short button captions for the ribbon (menus and the palette keep the full text)."""
         for key, text in labels.items():
             if key in self.actions:
-                self.actions[key].setIconText(text)
+                self.actions[key].setIconText(text.replace("&&", "&").replace("&", "&&"))
 
     def _build_statusbar(self) -> None:
         sb = self.statusBar()
@@ -901,9 +967,10 @@ class MainWindow(QMainWindow):
             }
             self.menuBar().hide()
             self.main_toolbar.hide()
+            self.header.hide()
             self.ribbon.hide()
+            self.tools_pane.hide()
             self.statusBar().hide()
-            self.tabs.tabBar().hide()
             tab.sidebar.rail.hide()
             tab.sidebar.stack.hide()
             self.showFullScreen()
@@ -917,9 +984,9 @@ class MainWindow(QMainWindow):
             self.actions["exit_presentation"].setEnabled(False)
             self.menuBar().show()
             self.main_toolbar.show()
-            self.ribbon.show()
+            self.header.show()
             self.statusBar().show()
-            self.tabs.tabBar().show()
+            self._sync_mode()
             t = st["tab"]
             if t in self.all_tabs():
                 page = t.view.current_page

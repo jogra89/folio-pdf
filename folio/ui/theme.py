@@ -9,15 +9,15 @@ from folio.ui import icons
 
 LIGHT = {
     "window": "#f3f4f6", "panel": "#ffffff", "alt": "#f8f9fb", "text": "#1c1e21", "dim": "#666b74",
-    "border": "#dcdee3", "hover": "#eceef2", "pressed": "#e2e5ea", "accent": "#4f46e5",
-    "accent_soft": "#e7e6fd", "accent_text": "#ffffff", "canvas": "#e4e6ea", "page_shadow": "#00000026",
+    "border": "#dcdee3", "hover": "#eceef2", "pressed": "#e2e5ea", "accent": "#6d28d9",
+    "accent_soft": "#ede4fd", "accent_text": "#ffffff", "canvas": "#e4e6ea", "page_shadow": "#00000026",
     "icon": "#3d4149", "icon_disabled": "#b4b7bd", "danger": "#d92d20", "ok": "#12805c",
     "selection": "#6e9cff", "search": "#ffd84d", "search_current": "#ff9a1f", "tooltip": "#1f2328",
 }
 DARK = {
     "window": "#1b1c1f", "panel": "#232428", "alt": "#2a2b30", "text": "#e8e9ec", "dim": "#9b9fa8",
-    "border": "#36383e", "hover": "#2f3136", "pressed": "#3a3c42", "accent": "#8f8aff",
-    "accent_soft": "#33305e", "accent_text": "#0d0e12", "canvas": "#121315", "page_shadow": "#00000080",
+    "border": "#36383e", "hover": "#2f3136", "pressed": "#3a3c42", "accent": "#b08cff",
+    "accent_soft": "#3d2c66", "accent_text": "#0d0e12", "canvas": "#121315", "page_shadow": "#00000080",
     "icon": "#d6d8dd", "icon_disabled": "#5d6068", "danger": "#ff6b5f", "ok": "#4ccf97",
     "selection": "#4d7dff", "search": "#ffd84d", "search_current": "#ff9a1f", "tooltip": "#0d0e10",
 }
@@ -92,6 +92,20 @@ QToolButton[ribbon="true"] {{ padding: 4px 6px; min-width: 54px; font-size: 11px
 QToolButton[railtab="true"] {{ padding: 7px; border-radius: 8px; }}
 QToolButton[categorytab="true"] {{ padding: 5px 12px; border-radius: 15px; font-weight: 500; }}
 QToolButton[categorytab="true"]:checked {{ background: {c['accent']}; color: {c['accent_text']}; }}
+QToolBar[header="true"] {{ background: {c['window']}; padding: 0 6px; spacing: 0; }}
+QToolButton[headtab="true"] {{ padding: 9px 16px; border-radius: 0; font-size: 13px; border-bottom: 2px solid transparent; }}
+QToolButton[headtab="true"]:checked {{ background: {c['panel']}; color: {c['text']}; border-bottom: 2px solid {c['accent']}; }}
+QTabBar[inactive="true"]::tab:selected {{ background: transparent; color: {c['dim']}; border-color: transparent; }}
+QToolButton[openbtn="true"] {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 3px; padding: 3px 22px 3px 10px; }}
+QToolButton[openbtn="true"]:hover {{ background: {c['hover']}; }}
+QToolButton[openbtn="true"]::menu-button {{ border-left: 1px solid {c['border']}; width: 18px; }}
+QToolButton[paneitem="true"] {{ text-align: left; padding: 8px 8px; border-radius: 6px; font-size: 13px; }}
+QToolButton[paneitem="true"]:checked {{ background: {c['accent_soft']}; color: {c['text']}; }}
+QToolButton[panehandle="true"] {{ border-radius: 0; background: {c['alt']}; border-left: 1px solid {c['border']}; padding: 0; }}
+QFrame[toolspane="true"] {{ background: {c['panel']}; border-left: 1px solid {c['border']}; }}
+QFrame[toolspane="true"] QWidget {{ background: transparent; }}
+QFrame[toolspane="true"] QLineEdit {{ background: {c['alt']}; }}
+QLabel[toolname="true"] {{ font-size: 14px; font-weight: 600; padding: 0 12px 0 6px; }}
 QPushButton {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 7px; padding: 6px 14px; color: {c['text']}; }}
 QPushButton:hover {{ background: {c['hover']}; }}
 QPushButton:pressed {{ background: {c['pressed']}; }}
