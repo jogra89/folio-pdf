@@ -53,7 +53,7 @@ TOOLS = [
     ToolDef("sign", "Fill & Sign", "draw-pen", "#8e4ec6", "forms", ("tool_filltext",), "sign", True,
             "signature initials date check"),
     ToolDef("form", "Prepare Form", "form-select", "#c026d3", "forms", (), "forms", True, "field checkbox text box"),
-    ToolDef("cert", "Certificates", "certificate-outline", "#0d8a7c", "forms", ("cert_sign",), None, True,
+    ToolDef("cert", "Certificates", "certificate-outline", "#0d8a7c", "forms", (), "cert", True,
             "digital signature sign verify"),
     ToolDef("protect", "Protect", "shield-outline", "#5b5bd6", "protect", (), "protect", True,
             "password encrypt permissions security"),
@@ -264,7 +264,7 @@ class ToolsPane(QWidget):
         row.addWidget(self.handle)
         self.body = QFrame()
         self.body.setProperty("toolspane", True)
-        self.body.setFixedWidth(236)
+        self.body.setFixedWidth(272)
         row.addWidget(self.body)
         lay = QVBoxLayout(self.body)
         lay.setContentsMargins(14, 14, 10, 8)

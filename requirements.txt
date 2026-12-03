@@ -9,6 +9,9 @@ opencv-python-headless==5.1.0.95
 Pillow==13.0.0
 # Neural OCR (Folio AI)
 onnxruntime==1.32.0
+# Certificate signatures
+pyhanko==0.38.2
+uharfbuzz
 # Conversion
 pdf2docx==0.5.13
 python-docx==1.2.0
@@ -18,6 +21,7 @@ pymupdf4llm==1.27.2.3
 pymupdf-layout==1.27.2.3
 # Windows built-in OCR engine (optional, Windows 10/11 only)
 winrt-runtime==4.2.0; sys_platform == "win32"
+winrt-Windows.Media.SpeechSynthesis; sys_platform == "win32"
 winrt-Windows.Media.Ocr; sys_platform == "win32"
 winrt-Windows.Graphics.Imaging; sys_platform == "win32"
 winrt-Windows.Storage.Streams; sys_platform == "win32"

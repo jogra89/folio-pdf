@@ -457,6 +457,8 @@ def main() -> int:
 
     # ---- v0.6: edit & protect
     smoke_edit_protect(win, jobdir)
+    from tests import smoke_extras
+    smoke_extras.run(win, jobdir, check, pump, wait_idle)
 
     # dark theme + night mode
     win.set_theme("dark")

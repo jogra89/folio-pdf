@@ -18,6 +18,9 @@ A fast PDF reader & editor covering the everyday features of Acrobat Pro:
 - **Edit & protect**: edit text in place, images, links, crop; watermarks, headers/footers, page and
   Bates numbers; passwords & permissions (AES-256); redaction; remove hidden information.
 - **Compare & measure**: word-by-word comparison of two versions; distances and areas to scale.
+- **New in 1.1 and 1.2**: the Folio AI OCR engine, the Home / Tools layout, a Greek interface, certificate
+  signatures, paragraph and image editing, scanning, e-mail, Read Aloud, the Action Wizard, visual compare,
+  automatic update checks.
 - **Command line**: `folio-cli` for scripting (merge, split, ocr, convert, protect, redact, …).
 
 See the [changelog](../../blob/main/CHANGELOG.md) for details.

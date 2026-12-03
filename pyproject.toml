@@ -24,6 +24,8 @@ dependencies = [
     "opencv-python-headless>=4.8",
     "Pillow>=10",
     "onnxruntime>=1.18",
+    "pyhanko>=0.25",
+    "uharfbuzz",
 ]
 
 [project.optional-dependencies]

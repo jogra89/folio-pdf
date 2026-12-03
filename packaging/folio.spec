@@ -10,12 +10,12 @@ BUILD = os.path.join(HERE, "build")
 
 hidden = []
 for pkg in ("folio", "winrt", "pdf2docx", "pymupdf4llm", "pymupdf.layout", "docx", "pptx", "openpyxl",
-            "qtawesome", "onnxruntime"):
+            "qtawesome", "pyhanko", "pyhanko_certvalidator", "uharfbuzz", "fontTools"):
     try:
         hidden += collect_submodules(pkg)
     except Exception:
         pass
-hidden += ["PySide6.QtPrintSupport", "PySide6.QtNetwork", "PySide6.QtSvg"]
+hidden += ["onnxruntime", "winrt.windows.media.speechsynthesis", "PySide6.QtPrintSupport", "PySide6.QtNetwork", "PySide6.QtSvg"]
 
 datas = [(os.path.join(BUILD, "tessdata"), "tessdata"), (os.path.join(BUILD, "ocr_models"), "ocr_models")]
 for pkg in ("qtawesome", "docx", "pptx", "pymupdf4llm", "pdf2docx"):

@@ -105,3 +105,71 @@ def report_text(result: dict, name_a: str, name_b: str, limit: int = 500) -> str
         else:
             lines.append(f"{where}  “{ch.old_text}” → “{ch.new_text}”")
     return "\n".join(lines)
+
+
+def visual_compare(path_a: str, path_b: str, output: str, dpi: int = 100, progress=None) -> dict:
+    """PDF with both versions side by side; everything that looks different has a red frame
+    (text, images, lines, layout). Pages are paired by number."""
+    import cv2
+    import numpy as np
+
+    def image(doc, pno):
+        if pno >= doc.page_count:
+            return None
+        pix = doc[pno].get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)
+        return np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, 3).copy()
+    a, b = fitz.open(path_a), fitz.open(path_b)
+    n = max(a.page_count, b.page_count)
+    out = fitz.open()
+    different = []
+    for pno in range(n):
+        if progress:
+            progress(pno, n, f"Page {pno + 1}")
+        ia, ib = image(a, pno), image(b, pno)
+        h = max(x.shape[0] for x in (ia, ib) if x is not None)
+        w = max(x.shape[1] for x in (ia, ib) if x is not None)
+
+        def canvas(x):
+            c = np.full((h, w, 3), 255, np.uint8)
+            if x is not None:
+                c[: x.shape[0], : x.shape[1]] = x
+            return c
+        ca, cb = canvas(ia), canvas(ib)
+        rects = []
+        if ia is None or ib is None:
+            rects = [(0, 0, w, h)]
+        else:
+            ga = cv2.GaussianBlur(cv2.cvtColor(ca, cv2.COLOR_RGB2GRAY), (0, 0), 1.1)
+            gb = cv2.GaussianBlur(cv2.cvtColor(cb, cv2.COLOR_RGB2GRAY), (0, 0), 1.1)
+            diff = np.maximum(cv2.absdiff(ga, gb), (cv2.absdiff(ca, cb).max(2) // 2))
+            mask = (diff > 34).astype(np.uint8)
+            mask = cv2.dilate(mask, np.ones((max(3, dpi // 12), max(3, dpi // 8)), np.uint8))
+            for c in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+                x, y, cw, ch = cv2.boundingRect(c)
+                if cw * ch > 40:
+                    rects.append((x, y, x + cw, y + ch))
+        if rects:
+            different.append(pno)
+        k = 72 / dpi
+        gap = 14
+        pw, ph = w * k, h * k
+        page = out.new_page(width=2 * pw + gap, height=ph + 22)
+        for j, (img, doc, label) in enumerate(((ca, a, "A"), (cb, b, "B"))):
+            x0 = j * (pw + gap)
+            r = fitz.Rect(x0, 22, x0 + pw, 22 + ph)
+            if pno < doc.page_count:
+                src = doc[pno].rect
+                page.show_pdf_page(fitz.Rect(x0, 22, x0 + src.width, 22 + src.height), doc, pno)
+            page.draw_rect(r, color=(0.75, 0.75, 0.78), width=0.6)
+            page.insert_text((x0 + 4, 15), f"{label}   {os.path.basename(path_a if j == 0 else path_b)[:40]}   p. {pno + 1}",
+                             fontsize=9, fontname="helv" if all(ord(ch) < 256 for ch in os.path.basename(path_a if j == 0 else path_b)) else "helv",
+                             color=(0.35, 0.35, 0.4))
+            for (rx0, ry0, rx1, ry1) in rects[:400]:
+                page.draw_rect(fitz.Rect(x0 + rx0 * k, 22 + ry0 * k, x0 + rx1 * k, 22 + ry1 * k), color=(0.88, 0.1, 0.1),
+                               width=1.1, fill=(1, 0.2, 0.2), fill_opacity=0.10)
+    out.set_toc([[1, f"Page {p + 1}: changed", p + 1] for p in different])
+    out.save(output, garbage=3, deflate=True)
+    res = {"output": output, "pages": n, "different": different}
+    for d in (a, b, out):
+        d.close()
+    return res

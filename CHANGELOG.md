@@ -2,6 +2,18 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v1.2.0 — Greek, signatures, scan, share, read aloud
+
+- **Greek interface** (View → Language; follows Windows by default).
+- **Certificate signatures**: sign with a .pfx / .p12 digital ID (visible stamp, Greek names), create your own
+  ID, and check signed PDFs: content changed? anything added later? signer confirmed by Windows?
+- **Edit paragraphs**: click a paragraph, change it, and the text re-flows. **Move, resize and delete images.**
+- **Scan from a scanner** straight into a PDF, with OCR afterwards. **Send by e-mail.**
+- **Read Aloud** with the Windows voices (a Greek voice for Greek text); the sentence being read is marked.
+- **Action Wizard**: OCR, compress, watermark, number, clean, protect and export many files at once.
+- **Visual compare**: two versions side by side with a red frame around everything that looks different.
+- **Updates**: Folio looks for a newer version once a day; the installer is checked against its SHA-256.
+
 ## v1.1.0 — Folio AI OCR and a new look
 
 - **Folio AI**, a new OCR engine and the default. A neural text finder plus separate Greek and Latin readers
