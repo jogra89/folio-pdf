@@ -445,7 +445,7 @@ def purify(text: str, greek_line: bool) -> str:
             for i, c in enumerate(out):
                 if seen and c.isupper():
                     out[i] = c.lower()
-                seen = seen or c.isalpha()
+                seen = c.isalpha()      # a capital may follow a hyphen or a dot
         return "".join(out)
     return "".join(GREEK_TO_LATIN.get(c, c) if is_greek(c) else c for c in text)
 
@@ -458,12 +458,19 @@ def line_scripts(words: list[Piece]) -> list[bool]:
         g, la = script_evidence(w.text)
         if g != la:
             clear.append((i, 1 if g > la else -1, w.text.isupper()))
-    out = []
-    for i, w in enumerate(words):
-        caps = w.text.isupper()
-        score = sum(sign * (4.0 if up == caps else 1.0) / abs(i - k) for k, sign, up in clear if k != i)
-        out.append(score > 0)
-    return out
+    signs = {i: s for i, s, _up in clear}
+    for _pass in range(2):      # the second pass also learns from words settled in the first
+        new = dict(signs)
+        for i, w in enumerate(words):
+            if any(c[0] == i for c in clear):
+                continue
+            caps = w.text.isupper()
+            score = sum(sign * (4.0 if words[k].text.isupper() == caps else 1.0) / abs(i - k)
+                        for k, sign in signs.items() if k != i)
+            if score:
+                new[i] = 1 if score > 0 else -1
+        signs = new
+    return [signs.get(i, -1) > 0 for i in range(len(words))]
 
 
 def join_cut(words: list[Piece], cuts: list[float], h: float) -> list[Piece]:
