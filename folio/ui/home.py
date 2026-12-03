@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QListWi
                                QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
 from folio import __version__
-from folio.ui import icons
+from folio.ui import i18n, icons
 from folio.util import human_size
 
 
@@ -22,6 +22,7 @@ class _ToolCard(QToolButton):
         self.setIconSize(QSize(26, 26))
         icons.bind(self, icon_name)
         title = "&".join(x.replace("&", "") for x in action.text().replace("…", "").split("&&"))
+        title, description = i18n.tr(title), i18n.tr(description)
         self.setText(f"  {title.replace(chr(38), chr(38) * 2)}\n  {description}")
         self.setToolTip(action.toolTip() or title)
         self.setMinimumSize(250, 64)
@@ -56,7 +57,7 @@ class HomeView(QWidget):
         self.col.setSpacing(14)
         title = QLabel("Folio")
         title.setStyleSheet("font-size: 30px; font-weight: 700;")
-        sub = QLabel(f"Fast PDF reader & editor · v{__version__}")
+        sub = QLabel(f"{i18n.tr('Fast PDF reader & editor')} · v{__version__}")
         sub.setProperty("dim", True)
         self.col.addWidget(title)
         self.col.addWidget(sub)
@@ -106,7 +107,7 @@ class HomeView(QWidget):
             it.setToolTip(path)
             self.recent.addItem(it)
         if not files:
-            it = QListWidgetItem("No recent files yet — open a PDF to get started.")
+            it = QListWidgetItem(i18n.tr("No recent files yet — open a PDF to get started."))
             it.setFlags(Qt.NoItemFlags)
             self.recent.addItem(it)
 

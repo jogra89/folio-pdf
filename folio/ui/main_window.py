@@ -67,6 +67,9 @@ class MainWindow(QMainWindow):
         self.home.refresh()
         self._rebuild_recent_menu()
         self._update_ui()
+        from folio.ui import i18n
+        if i18n.language() != "en":
+            i18n.translate_actions(self)
 
     # ================================================================ building
     def _build_central(self) -> None:
@@ -222,6 +225,13 @@ class MainWindow(QMainWindow):
             a = A(f"theme_{key}", text, lambda checked, k=key: checked and self.set_theme(k), checkable=True,
                   category="View", needs_doc=False, keywords="appearance")
             tgrp.addAction(a)
+        lgrp = QActionGroup(self)
+        from folio.ui import i18n
+        for key, text in i18n.LANGUAGES:
+            a = A(f"lang_{key}", text, lambda checked, k=key: checked and self.set_language(k), checkable=True,
+                  category="View", needs_doc=False, keywords="language greek english ελληνικά γλώσσα")
+            a.setChecked(self.settings.get("language", "system") == key)
+            lgrp.addAction(a)
         self.actions[f"theme_{self.settings.get('theme', 'system')}"].setChecked(True)
         A("toggle_theme", "Toggle Light/Dark Theme", self.toggle_theme, "Ctrl+Shift+L",
           "theme-light-dark", category="View", needs_doc=False)
@@ -318,6 +328,8 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         sub = m.addMenu("T&heme")
         sub.addActions([a["theme_system"], a["theme_light"], a["theme_dark"]])
+        sub = m.addMenu("&Language")
+        sub.addActions([a["lang_system"], a["lang_en"], a["lang_el"]])
         m.addSeparator()
         m.addActions([a["fullscreen"], a["presentation"]])
 
@@ -939,6 +951,10 @@ class MainWindow(QMainWindow):
         for t in self.all_tabs():
             t.view.viewport().update()
             t.thumbs.viewport().update()
+
+    def set_language(self, code: str) -> None:
+        self.settings.set("language", code)
+        QMessageBox.information(self, "Language", "Restart Folio to change the language.")
 
     def toggle_theme(self) -> None:
         target = "light" if theme.is_dark() else "dark"

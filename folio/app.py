@@ -90,13 +90,14 @@ def run_gui(argv: list[str]) -> int:
             pass
 
     from folio.settings import Settings
-    from folio.ui import theme
+    from folio.ui import i18n, theme
     from folio.ui.appicon import app_icon
     from folio.ui.main_window import MainWindow
 
     settings = Settings()
     theme.apply_theme(app, settings.get("theme", "system"))
     app.setWindowIcon(app_icon())
+    i18n.install(app, settings.get("language", "system"))
     win = MainWindow(settings)
     server = _start_server(win)  # noqa: F841 - keep a reference
     if settings.get("window/maximized", False):

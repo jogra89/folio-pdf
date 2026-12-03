@@ -7,7 +7,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                                QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
-from folio.ui import icons
+from folio.ui import i18n, icons
 
 
 @dataclass
@@ -104,7 +104,7 @@ class _ToolCell(QWidget):
     def __init__(self, win, tool: ToolDef):
         super().__init__()
         self.win, self.tool = win, tool
-        self.setFixedSize(150, 136)
+        self.setFixedSize(150, 146)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 8, 4, 8)
         lay.setSpacing(6)
@@ -118,6 +118,7 @@ class _ToolCell(QWidget):
         lay.addWidget(pic, 0, Qt.AlignHCenter)
         name = QLabel(tool.title)
         name.setAlignment(Qt.AlignCenter)
+        name.setWordWrap(True)
         lay.addWidget(name)
         btn = QToolButton()
         btn.setText("Open")
@@ -213,7 +214,7 @@ class ToolsView(QWidget):
         cols = max(2, min(self.COLS, (self.width() - 64) // 156))
         q = self.search.text().lower().split()
         for head, box, grid, cells in self._groups:
-            shown = [c for c in cells if all(w in f"{c.tool.title} {c.tool.words}".lower() for w in q)]
+            shown = [c for c in cells if all(w in f"{c.tool.title} {i18n.tr(c.tool.title)} {c.tool.words}".lower() for w in q)]
             while grid.count():
                 grid.takeAt(0)
             for c in cells:
@@ -304,7 +305,7 @@ class ToolsPane(QWidget):
         keys = list(tools) if q else [k for k in pane_keys(self.win) if k in tools]
         for key in keys:
             t = tools[key]
-            if q and not all(w in f"{t.title} {t.words}".lower() for w in q):
+            if q and not all(w in f"{t.title} {i18n.tr(t.title)} {t.words}".lower() for w in q):
                 continue
             b = QToolButton()
             b.setText("  " + t.title.replace("&", "&&"))
