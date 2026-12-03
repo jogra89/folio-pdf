@@ -3,7 +3,7 @@
 **A fast PDF reader & editor for Windows** — built from scratch to cover the everyday features of
 Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / split / convert**.
 
-> Status: **v1.2.0 — Greek interface, certificate signatures, scan, share, read aloud, batch.** Viewer, organize/merge/split, OCR, convert/compress, comments,
+> Status: **v1.2.1 — Greek interface, certificate signatures, scan, share, read aloud, batch.** Viewer, organize/merge/split, OCR, convert/compress, comments,
 > forms, Fill & Sign, edit, protect & redact, compare, measure. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Install (Windows 10 / 11, 64-bit)

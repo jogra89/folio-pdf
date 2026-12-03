@@ -57,8 +57,18 @@ def bcp47_to_code(tag: str) -> str:
     return FROM_BCP47.get(primary, primary)
 
 
+def _windows_languages() -> list[str]:
+    """Languages set up in Windows (Settings > Time & language), e.g. ["en-US", "el"]."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\International\User Profile") as k:
+            return list(winreg.QueryValueEx(k, "Languages")[0])
+    except (ImportError, OSError, TypeError):
+        return []
+
+
 def default_languages(available: list[str]) -> list[str]:
-    """English plus the system language when available (e.g. Greek on a Greek Windows)."""
+    """English plus the languages of this PC when available (e.g. Greek when Greek is set up in Windows)."""
     want = ["eng"]
     try:
         loc = (locale.getlocale()[0] or locale.getdefaultlocale()[0] or "").lower()
@@ -73,5 +83,9 @@ def default_languages(available: list[str]) -> list[str]:
     sys_code = FROM_BCP47.get(loc.split("_")[0].split("-")[0])
     if sys_code and sys_code != "eng":
         want.insert(0, sys_code)
+    for tag in _windows_languages():
+        code = FROM_BCP47.get(tag.split("-")[0].lower())
+        if code and code not in want and len(want) < 3:
+            want.insert(0, code)
     picked = [c for c in want if c in available]
     return picked or available[:1]

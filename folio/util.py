@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 PDF_EXTS = {".pdf"}
@@ -131,6 +134,43 @@ def app_data_dir() -> Path:
     return d
 
 
+def find_program(name: str) -> str | None:
+    """Like shutil.which, but never looks in the current folder: a program placed next to a PDF must not run."""
+    if sys.platform != "win32":
+        return shutil.which(name)
+    exe = name if name.lower().endswith(".exe") else name + ".exe"
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        d = os.path.expandvars(d.strip().strip('"'))
+        if os.path.isabs(d) and os.path.isfile(os.path.join(d, exe)):
+            return os.path.join(d, exe)
+    return None
+
+
+def system_program(name: str) -> str:
+    """Full path of a program that belongs to Windows."""
+    root = os.environ.get("SystemRoot", r"C:\Windows")
+    return os.path.join(root, {"powershell": r"System32\WindowsPowerShell\v1.0\powershell.exe",
+                               "explorer": "explorer.exe"}[name])
+
+
+def clean_old_temp(prefixes=("folio-mail-", "folio-scan-", "folio-update-", "folio-compare-"), days: float = 2) -> int:
+    """Delete folders older than `days` that Folio itself left in the temp folder (copies for e-mail, scans...)."""
+    base, limit, n = tempfile.gettempdir(), time.time() - days * 86400, 0
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return 0
+    for name in names:
+        p = os.path.join(base, name)
+        try:
+            if name.startswith(prefixes) and os.path.isdir(p) and not os.path.islink(p) and os.path.getmtime(p) < limit:
+                shutil.rmtree(p, ignore_errors=True)
+                n += 1
+        except OSError:
+            pass
+    return n
+
+
 def reveal_in_file_manager(path: str | os.PathLike) -> None:
     path = os.path.abspath(path)
     try:
@@ -138,7 +178,7 @@ def reveal_in_file_manager(path: str | os.PathLike) -> None:
             if os.path.isdir(path):
                 os.startfile(path)  # noqa: S606 - opening a folder the user chose
             else:
-                subprocess.Popen(["explorer", "/select,", path])
+                subprocess.Popen([system_program("explorer"), "/select,", path])
         elif sys.platform == "darwin":
             subprocess.Popen(["open", "-R", path])
         else:

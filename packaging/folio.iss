@@ -90,6 +90,7 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Flags: nowait skipifnotsilent runasoriginaluser; Check: WantRelaunch
 Filename: "{code:DefaultAppsUri}"; Description: "{cm:ChooseDefault}"; Flags: shellexec postinstall skipifsilent unchecked nowait; Tasks: pdfassoc
 
 [UninstallDelete]
@@ -106,6 +107,12 @@ begin
     exit;
   end;
   Result := Pos(';' + Uppercase(Dir) + ';', ';' + Uppercase(Paths) + ';') = 0;
+end;
+
+{ Folio's own updater installs silently with /RELAUNCH=1 and wants Folio back afterwards }
+function WantRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
 end;
 
 function DefaultAppsUri(Param: string): string;

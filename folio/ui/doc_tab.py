@@ -69,6 +69,7 @@ class _ViewContainer(QWidget):
 
 class DocumentTab(QWidget):
     titleChanged = Signal()
+    aboutToClose = Signal()
     modifiedChanged = Signal(bool)
     pageChanged = Signal(int)
     zoomChanged = Signal(float)
@@ -351,6 +352,7 @@ class DocumentTab(QWidget):
             self.sidebar.show_panel(st["sidebar"])
 
     def close_document(self) -> None:
+        self.aboutToClose.emit()
         self.search.stop()
         self.pdfdoc.remove_listener(self._on_doc_changed)
         self.view.detach()

@@ -126,11 +126,15 @@ class SignaturesDialog(QDialog):
         tree = QTreeWidget()
         tree.setHeaderLabels([tr("Signature"), tr("Result")])
         for s in infos:
-            it = QTreeWidgetItem([s.signer, ("✔ " + tr("Valid")) if s.intact else ("✘ " + tr("Not valid"))])
+            it = QTreeWidgetItem([s.signer, {
+                "valid": "✔ " + tr("Valid"), "unknown": "? " + tr("Not changed, but the signer is not confirmed"),
+                "changed": "⚠ " + tr("The document was changed after signing"),
+                "invalid": "✘ " + tr("Not valid")}[s.state]])
             tree.addTopLevelItem(it)
             rows = [("Signed on", s.time or "—"),
                     ("The signed content", tr("was not changed") if s.intact else tr("was changed or is damaged")),
-                    ("After signing", tr("nothing was added") if s.whole_file else tr("something was added")),
+                    ("After signing", tr("nothing was added") if s.whole_file else tr("something was added")
+                     if s.changed else tr("only signatures or filled-in fields were added")),
                     ("Signer's identity", tr("confirmed by an authority Windows trusts") if s.trusted
                      else tr("not confirmed (unknown or self-made certificate)"))]
             if s.detail:
@@ -140,6 +144,7 @@ class SignaturesDialog(QDialog):
             it.setExpanded(True)
         tree.resizeColumnToContents(0)
         lay.addWidget(tree)
+        lay.addWidget(_note("Folio does not ask online whether a certificate was cancelled."))
         bb = QDialogButtonBox(QDialogButtonBox.Close)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)

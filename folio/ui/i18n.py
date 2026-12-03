@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDockWidget, QFileDia
 
 LANGUAGES = [("system", "System language"), ("en", "English"), ("el", "Ελληνικά")]
 _table: dict[str, str] = {}
+_patterns: list[tuple] = []     # texts with changing parts: "Saved {}"
 _lang = "en"
 
 
@@ -32,12 +33,42 @@ def language() -> str:
     return _lang
 
 
+def _pattern(en: str) -> tuple:
+    """"Rotate {} page{s}": {} = anything, {t} = an interface text (translated too), {s} = plural ending."""
+    rx, kinds = "", []
+    for part in re.split(r"(\{[ts]?\}|\s+)", en.rstrip("…:. ")):
+        if part in ("{}", "{t}"):
+            rx += "(.+?)"
+            kinds.append(part == "{t}")
+        elif part == "{s}":
+            rx += "(?:e?s)?"
+        else:
+            rx += r"\s+" if part.isspace() else re.escape(part)
+    return re.compile(rf"{rx}([…:. ]*)", re.DOTALL), kinds
+
+
+def _by_pattern(s: str) -> str | None:
+    for rx, kinds, el in _patterns:
+        m = rx.fullmatch(s)
+        if not m:
+            continue
+        *args, tail = m.groups()
+        shown = [tr(a) if t else a for a, t in zip(args, kinds)]
+        if any(t and a == b for a, b, t in zip(args, shown, kinds)):
+            continue                            # {t} was not an interface text
+        out = el
+        for a in shown:
+            out = out.replace("{}", a.replace("{}", "{\0}"), 1)
+        return out.replace("{\0}", "{}") + (tail if not el.endswith((")", ";", "{}", ":")) else "")
+    return None
+
+
 _TIP = re.compile(r"^(.*?)(\s+\([^()]*\))$")
 
 
 def tr(s):
     """Greek text for an English interface text (unchanged when unknown)."""
-    if not _table or not isinstance(s, str) or not s or len(s) > 160:
+    if not _table or not isinstance(s, str) or not s or len(s) > 600:
         return s
     hit = _table.get(_key(s))
     if hit is None:
@@ -47,7 +78,7 @@ def tr(s):
         m = re.match(r"^&(Undo|Redo) (.+)$", s)
         if m:
             return f"{_table[_key(m.group(1))]}: {tr(m.group(2))}"
-        return s
+        return _by_pattern(s) or s
     lead = s[: len(s) - len(s.lstrip())]
     body = s.strip()
     tail = "".join(re.findall(r"[…:. ]+$", body))
@@ -107,6 +138,9 @@ def translate(w) -> None:
         elif isinstance(w, QMenu):
             if w.title():
                 w.setTitle(w.title())
+            for a in w.actions():
+                if a.text() and tr(a.text()) != a.text():
+                    a.setText(a.text())
         if w.toolTip():
             w.setToolTip(w.toolTip())
         if w.isWindow() and w.windowTitle():
@@ -138,12 +172,15 @@ def install(app, setting: str | None) -> str:
     from folio.ui.i18n_el import TEXT
     for line in TEXT.strip().splitlines():
         en, sep, el = line.partition("=")
-        if sep:
-            _table[_key(en)] = el.strip()
+        el = el.strip().replace("\\n", "\n")
+        if sep and re.search(r"\{t?\}", en):
+            _patterns.append((*_pattern(en), el))
+        elif sep:
+            _table[_key(en)] = el
     for cls, name, args in ((QLabel, "setText", (0,)), (QAbstractButton, "setText", (0,)), (QGroupBox, "setTitle", (0,)),
                             (QLineEdit, "setPlaceholderText", (0,)), (QPlainTextEdit, "setPlaceholderText", (0,)),
                             (QWidget, "setWindowTitle", (0,)), (QWidget, "setToolTip", (0,)),
-                            (QMenu, "setTitle", (0,)), (QTabWidget, "addTab", (1, 2)), (QDockWidget, "setWindowTitle", (0,)),
+                            (QMenu, "setTitle", (0,)), (QMenu, "addAction", (0, 1)), (QMenu, "addMenu", (0, 1)), (QTabWidget, "addTab", (1, 2)), (QDockWidget, "setWindowTitle", (0,)),
                             (QAction, "setText", (0,)), (QAction, "setToolTip", (0,)), (QAction, "setIconText", (0,)),
                             (QStatusBar, "showMessage", (0,))):
         _wrap(cls, name, args)

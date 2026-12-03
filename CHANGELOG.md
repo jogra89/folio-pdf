@@ -2,6 +2,25 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v1.2.1 — Second pass: fixes
+
+- **Redaction marks are safe**: editing a line or paragraph (or removing an OCR layer) no longer applies marks
+  that are still waiting on the same page. Links under edited text are kept too.
+- **Signature report** tells apart: valid, not changed but signer not confirmed, changed after signing, not valid.
+  Only Windows' trusted authorities count as trusted.
+- **Signing** keeps the password of a protected PDF, accepts "%" in the reason, and never overwrites an open file.
+- **Photos keep their quality and size** when moved (before: a 0.4 MB photo became 11 MB), and moving an image in
+  a long scan is instant.
+- **Edited paragraphs** keep their centred, right-aligned or justified layout.
+- **Visual compare** recognises added and removed pages, shows comments and form fields, and handles Greek names.
+- **Read Aloud** stops when its tab is closed and says so when Windows has no Greek voice.
+- **Greek interface** completed, including messages with changing parts.
+- **OCR languages** start with every language set up in Windows (so Greek is on from the start), also in
+  `folio-cli ocr`.
+- **Batch Actions** no longer removes the protection of PDFs that are locked against changes.
+- **Safety**: helper programs are never started from the PDF's own folder; copies made for e-mail and scans are
+  cleaned from the temp folder; Folio restarts by itself after an update.
+
 ## v1.2.0 — Greek, signatures, scan, share, read aloud
 
 - **Greek interface** (View → Language; follows Windows by default).

@@ -7,7 +7,7 @@ import logging
 import os
 from dataclasses import dataclass
 
-for _name in ("pyhanko", "pyhanko_certvalidator"):     # an untrusted signer is a result, not an error
+for _name in ("pyhanko", "pyhanko_certvalidator", "fontTools"):     # an untrusted signer is a result, not an error
     logging.getLogger(_name).setLevel(logging.CRITICAL)
 
 
@@ -20,6 +20,8 @@ def create_id(path: str, password: str, name: str, email: str = "", organisation
     from cryptography.x509.oid import NameOID
     if not name.strip():
         raise ValueError("Enter a name")
+    if max(len(name.strip()), len(organisation.strip())) > 64:
+        raise ValueError("The name is too long (64 letters at most)")
     if len(password) < 6:
         raise ValueError("The password needs at least 6 characters")
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
@@ -59,23 +61,28 @@ def signer_name(signer) -> str:
 
 
 def sign(data: bytes, output: str, pfx: str, password: str, page: int, box: tuple, reason: str = "",
-         location: str = "", font: str | None = None) -> str:
-    """Sign a PDF (bytes) and write it. box: PDF coordinates (x0, y0, x1, y1), y up."""
+         location: str = "", font: str | None = None, pdf_password: str | None = None) -> str:
+    """Sign a PDF (bytes) and write it. box: PDF coordinates (x0, y0, x1, y1), y up.
+    A password-protected PDF keeps its password (pdf_password: the one it was opened with)."""
     from pyhanko import stamp
+    from pyhanko.pdf_utils import generic
     from pyhanko.pdf_utils.font.opentype import GlyphAccumulatorFactory
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
     from pyhanko.pdf_utils.text import TextBoxStyle
     from pyhanko.sign import fields, signers
     signer = load_signer(pfx, password)
     w = IncrementalPdfFileWriter(io.BytesIO(data), strict=False)
+    if w.prev.encrypted:
+        w.encrypt(pdf_password or "")
+        if not isinstance(w._encrypt, generic.IndirectObject):     # files written by MuPDF: pyHanko needs an own object
+            w._encrypt = w.add_object(w._encrypt)
     existing = {n for n, _v, _r in fields.enumerate_sig_fields(w.prev)}
     i = 1
     while f"Signature{i}" in existing:
         i += 1
     field = f"Signature{i}"
     spec = fields.SigFieldSpec(field, on_page=page, box=tuple(int(round(v)) for v in box))
-    lines = ["%(signer)s", "%(ts)s"] + ([reason.strip()] if reason.strip() else []) + \
-        ([location.strip()] if location.strip() else [])
+    lines = ["%(signer)s", "%(ts)s"] + [s.strip().replace("%", "%%") for s in (reason, location) if s.strip()]
     kw = {}
     fontfile = font or os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "arial.ttf")
     if os.path.exists(fontfile):
@@ -101,18 +108,24 @@ class SignatureInfo:
     whole_file: bool    # nothing was added after signing
     trusted: bool       # the certificate chains to a certificate Windows trusts
     detail: str = ""
+    changed: bool = False   # what was added after signing is more than signatures or filled-in form fields
 
     @property
-    def ok(self) -> bool:
-        return self.intact
+    def state(self) -> str:
+        """"invalid" | "changed" | "unknown" (signer not confirmed) | "valid" """
+        if not self.intact:
+            return "invalid"
+        if self.changed:
+            return "changed"
+        return "valid" if self.trusted else "unknown"
 
 
-def _windows_roots() -> list:
-    """Certificates Windows trusts (ROOT + CA stores)."""
+def _windows_certs(*stores: str) -> list:
+    """Certificates in Windows' own stores: ROOT (trusted authorities), CA (links between them)."""
     import ssl
     from asn1crypto import x509
     out = []
-    for store in ("ROOT", "CA"):
+    for store in stores:
         try:
             for der, enc, _trust in ssl.enum_certificates(store):
                 if enc == "x509_asn":
@@ -127,13 +140,14 @@ def _windows_roots() -> list:
 
 def verify(data: bytes, password: str | None = None) -> list[SignatureInfo]:
     from pyhanko.pdf_utils.reader import PdfFileReader
+    from pyhanko.sign.diff_analysis import ModificationLevel
     from pyhanko.sign.validation import validate_pdf_signature
     from pyhanko.sign.validation.status import SignatureCoverageLevel
     from pyhanko_certvalidator import ValidationContext
     r = PdfFileReader(io.BytesIO(data), strict=False)
-    if r.encrypted and password:
-        r.decrypt(password)
-    roots = _windows_roots()
+    if r.encrypted:
+        r.decrypt(password or "")
+    roots, links = _windows_certs("ROOT"), _windows_certs("CA")
     out = []
     for emb in r.embedded_signatures:
         try:
@@ -147,13 +161,14 @@ def verify(data: bytes, password: str | None = None) -> list[SignatureInfo]:
         except Exception:
             pass
         try:
-            vc = ValidationContext(trust_roots=roots or None, allow_fetching=False, revocation_mode="soft-fail",
+            vc = ValidationContext(trust_roots=roots, other_certs=links, allow_fetching=False, revocation_mode="soft-fail",
                                    moment=None)
             st = validate_pdf_signature(emb, vc, skip_diff=False)
-            whole = st.coverage in (SignatureCoverageLevel.ENTIRE_FILE, SignatureCoverageLevel.ENTIRE_REVISION) and \
-                (st.coverage == SignatureCoverageLevel.ENTIRE_FILE)
+            whole = st.coverage == SignatureCoverageLevel.ENTIRE_FILE
+            level = st.modification_level
+            harmless = level is not None and level <= ModificationLevel.FORM_FILLING and st.docmdp_ok is not False
             out.append(SignatureInfo(emb.field_name, name, when, bool(st.intact and st.valid), whole,
-                                     bool(getattr(st, "trusted", False))))
+                                     bool(getattr(st, "trusted", False)), changed=not whole and not harmless))
         except Exception as e:
             out.append(SignatureInfo(emb.field_name, name, when, False, False, False, f"{type(e).__name__}: {e}"))
     return out

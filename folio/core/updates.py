@@ -5,11 +5,12 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import urllib.error
 import urllib.request
+
+from folio.util import find_program
 
 REPO = "jogra89/folio-pdf"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -21,7 +22,7 @@ def _version(s: str) -> tuple:
 
 
 def _gh() -> str | None:
-    p = shutil.which("gh") or os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\gh.exe")
+    p = find_program("gh") or os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\gh.exe")
     return p if os.path.isfile(p) else None
 
 

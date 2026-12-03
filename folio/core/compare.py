@@ -107,25 +107,95 @@ def report_text(result: dict, name_a: str, name_b: str, limit: int = 500) -> str
     return "\n".join(lines)
 
 
+def pair_pages(a: fitz.Document, b: fitz.Document) -> list[tuple]:
+    """[(page of a, page of b)] with None for an added / removed page, so one new page does not shift the rest."""
+    import numpy as np
+
+    def key(doc, pno):
+        pix = doc[pno].get_pixmap(matrix=fitz.Matrix(24 / doc[pno].rect.width, 32 / doc[pno].rect.height),
+                                  colorspace=fitz.csGRAY, alpha=False)
+        return set(doc[pno].get_text().split()), np.frombuffer(pix.samples, np.uint8).astype(np.int16)[:24 * 32]
+    ka, kb = [key(a, i) for i in range(a.page_count)], [key(b, i) for i in range(b.page_count)]
+
+    def like(x, y) -> float:
+        if x[0] or y[0]:
+            return len(x[0] & y[0]) / len(x[0] | y[0])
+        if x[1].shape != y[1].shape:
+            return 0.0
+        return max(0.0, 1 - float(np.abs(x[1] - y[1]).mean()) / 24)
+
+    def equal(x, y) -> bool:
+        return x[0] == y[0] and x[1].shape == y[1].shape and int(np.abs(x[1] - y[1]).max(initial=0)) < 12
+    n, m = len(ka), len(kb)
+    head = 0
+    while head < min(n, m) and equal(ka[head], kb[head]):
+        head += 1
+    tail = 0
+    while tail < min(n, m) - head and equal(ka[n - 1 - tail], kb[m - 1 - tail]):
+        tail += 1
+    na, nb = n - head - tail, m - head - tail
+    middle: list[tuple] = []
+    if na * nb > 250_000 or na == nb == 1:
+        middle = [(i if i < na else None, i if i < nb else None) for i in range(max(na, nb))]
+    else:
+        sim = [[like(ka[head + i], kb[head + j]) for j in range(nb)] for i in range(na)]
+        best = [[0.0] * (nb + 1) for _ in range(na + 1)]
+        for i in range(na - 1, -1, -1):
+            for j in range(nb - 1, -1, -1):
+                s = sim[i][j]
+                best[i][j] = max(best[i + 1][j], best[i][j + 1], best[i + 1][j + 1] + s if s > 0.3 else 0.0)
+        i = j = 0
+        gone, new = [], []
+
+        def flush():        # pages with nothing alike at the same place: show them next to each other
+            for k in range(max(len(gone), len(new))):
+                middle.append((gone[k] if k < len(gone) else None, new[k] if k < len(new) else None))
+            gone.clear()
+            new.clear()
+        while i < na or j < nb:
+            if i < na and j < nb and sim[i][j] > 0.3 and best[i][j] == best[i + 1][j + 1] + sim[i][j]:
+                flush()
+                middle.append((i, j))
+                i, j = i + 1, j + 1
+            elif j >= nb or (i < na and best[i + 1][j] >= best[i][j + 1]):
+                gone.append(i)
+                i += 1
+            else:
+                new.append(j)
+                j += 1
+        flush()
+    out = [(i, i) for i in range(head)]
+    out += [(None if x is None else x + head, None if y is None else y + head) for x, y in middle]
+    return out + [(n - tail + i, m - tail + i) for i in range(tail)]
+
+
 def visual_compare(path_a: str, path_b: str, output: str, dpi: int = 100, progress=None) -> dict:
     """PDF with both versions side by side; everything that looks different has a red frame
-    (text, images, lines, layout). Pages are paired by number."""
+    (text, images, lines, layout). Added and removed pages are recognised."""
     import cv2
     import numpy as np
 
     def image(doc, pno):
-        if pno >= doc.page_count:
+        if pno is None:
             return None
         pix = doc[pno].get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)
         return np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, 3).copy()
     a, b = fitz.open(path_a), fitz.open(path_b)
-    n = max(a.page_count, b.page_count)
+    for d, path in ((a, path_a), (b, path_b)):
+        if d.needs_pass:
+            raise ValueError(f"{os.path.basename(path)} is protected with a password. Save a copy without it first.")
+        if d.is_pdf:
+            d.bake()         # comments and form fields become part of the (in-memory) page, so they show too
+    pairs = pair_pages(a, b)
+    n = len(pairs)
     out = fitz.open()
+    font = r"C:\Windows\Fonts\arial.ttf"
+    label_font = {"fontname": "lab", "fontfile": font} if os.path.exists(font) else {"fontname": "helv"}
     different = []
-    for pno in range(n):
+    for pno, (na, nb) in enumerate(pairs):
         if progress:
             progress(pno, n, f"Page {pno + 1}")
-        ia, ib = image(a, pno), image(b, pno)
+        ia, ib = image(a, na), image(b, nb)
         h = max(x.shape[0] for x in (ia, ib) if x is not None)
         w = max(x.shape[1] for x in (ia, ib) if x is not None)
 
@@ -154,20 +224,22 @@ def visual_compare(path_a: str, path_b: str, output: str, dpi: int = 100, progre
         gap = 14
         pw, ph = w * k, h * k
         page = out.new_page(width=2 * pw + gap, height=ph + 22)
-        for j, (img, doc, label) in enumerate(((ca, a, "A"), (cb, b, "B"))):
+        for j, (src_no, doc, label) in enumerate(((na, a, "A"), (nb, b, "B"))):
             x0 = j * (pw + gap)
             r = fitz.Rect(x0, 22, x0 + pw, 22 + ph)
-            if pno < doc.page_count:
-                src = doc[pno].rect
-                page.show_pdf_page(fitz.Rect(x0, 22, x0 + src.width, 22 + src.height), doc, pno)
+            if src_no is not None:
+                src = doc[src_no].rect
+                page.show_pdf_page(fitz.Rect(x0, 22, x0 + src.width, 22 + src.height), doc, src_no)
             page.draw_rect(r, color=(0.75, 0.75, 0.78), width=0.6)
-            page.insert_text((x0 + 4, 15), f"{label}   {os.path.basename(path_a if j == 0 else path_b)[:40]}   p. {pno + 1}",
-                             fontsize=9, fontname="helv" if all(ord(ch) < 256 for ch in os.path.basename(path_a if j == 0 else path_b)) else "helv",
-                             color=(0.35, 0.35, 0.4))
+            where = f"p. {src_no + 1}" if src_no is not None else "-"
+            page.insert_text((x0 + 4, 15), f"{label}   {os.path.basename(path_a if j == 0 else path_b)[:40]}   {where}",
+                             fontsize=9, color=(0.35, 0.35, 0.4), **label_font)
             for (rx0, ry0, rx1, ry1) in rects[:400]:
                 page.draw_rect(fitz.Rect(x0 + rx0 * k, 22 + ry0 * k, x0 + rx1 * k, 22 + ry1 * k), color=(0.88, 0.1, 0.1),
                                width=1.1, fill=(1, 0.2, 0.2), fill_opacity=0.10)
-    out.set_toc([[1, f"Page {p + 1}: changed", p + 1] for p in different])
+    kinds = {p: "added" if pairs[p][0] is None else "removed" if pairs[p][1] is None else "changed" for p in different}
+    out.set_toc([[1, f"Page {p + 1}: {kinds[p]}", p + 1] for p in different])
+    out.subset_fonts()
     out.save(output, garbage=3, deflate=True)
     res = {"output": output, "pages": n, "different": different}
     for d in (a, b, out):

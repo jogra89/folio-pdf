@@ -66,7 +66,13 @@ def cmd_ocr(a) -> int:
     from folio.util import parse_page_ranges
     n = fitz.open(a.file).page_count
     pages = parse_page_ranges(a.pages, n) if a.pages else None
-    opts = {"engine": a.engine, "langs": a.lang.split("+"), "dpi": a.dpi, "mode": a.mode, "model": a.model,
+    if a.lang:
+        langs = a.lang.split("+")
+    else:
+        from folio.core.ocr.engines import make_engine
+        from folio.core.ocr.languages import default_languages
+        langs = default_languages(make_engine("auto").languages()) or ["eng"]
+    opts = {"engine": a.engine, "langs": langs, "dpi": a.dpi, "mode": a.mode, "model": a.model,
             "deskew": not a.no_deskew, "autorotate": not a.no_rotate, "clean": not a.no_clean}
     res = ocr_document(a.file, a.output or a.file, opts, pages=pages, workers=a.jobs, password=a.password,
                        progress=_progress)
@@ -351,7 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("ocr", help="recognize text: make scanned PDFs searchable")
     s.add_argument("file", nargs="?")
     s.add_argument("-o", "--output", help="output file (default: overwrite the input)")
-    s.add_argument("-l", "--lang", default="eng", help='languages, e.g. "ell+eng"')
+    s.add_argument("-l", "--lang", default="", help='languages, e.g. "ell+eng" (default: English and the languages of this PC)')
     s.add_argument("--engine", default="auto", choices=["auto", "folio", "tesseract", "mupdf", "windows"])
     s.add_argument("--model", default="auto", choices=["auto", "system", "best", "fast"])
     s.add_argument("--mode", default="skip", choices=["skip", "redo", "force"],

@@ -39,6 +39,8 @@ def run(files: list[str], output_dir: str, steps: list[str], options: dict | Non
             with fitz.open(cur) as d:
                 if d.needs_pass:
                     raise ValueError("needs a password")
+                if (d.metadata or {}).get("encryption") and (d.permissions & P.ALL_PERMS) != P.ALL_PERMS:
+                    raise ValueError("is locked against changes (remove the restrictions first)")
             if "ocr" in steps:
                 from folio.core.ocr.pipeline import ocr_document
                 out = os.path.join(work, "ocr.pdf")

@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 
 import pymupdf as fitz
-from PySide6.QtCore import QObject, QProcess, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QObject, QProcess, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPen
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
@@ -18,8 +19,9 @@ from folio.core import edit as E
 from folio.ui import theme
 from folio.ui.annot_tools import _edit
 from folio.ui.features.editpdf import EditTextTool, _BoxTool
+from folio.ui.i18n import tr
 from folio.ui.tools import TOOLS, Tool
-from folio.util import sanitize_filename
+from folio.util import clean_old_temp, sanitize_filename, system_program
 
 
 # ----------------------------------------------------------- paragraph tool
@@ -168,14 +170,17 @@ class CertBoxTool(_BoxTool):
         self.view.set_tool(TOOLS["select"](self.view))
         if not out:
             return
+        if self.win._find_tab(out) is not None:
+            QMessageBox.warning(self.win, "Sign with Certificate", "This file is open in Folio. Choose another name.")
+            return
         from folio.core import certsign
         try:
-            if pd.modified or not pd.path or pd.encrypted_file:
-                data = pd.doc.tobytes(garbage=0, encryption=fitz.PDF_ENCRYPT_NONE)
+            if pd.modified or not pd.path:
+                data = pd.doc.tobytes(garbage=0, encryption=fitz.PDF_ENCRYPT_KEEP)
             else:       # the untouched file keeps earlier signatures valid
                 data = Path(pd.path).read_bytes()
             certsign.sign(data, out, self.dlg.pfx.text(), self.dlg.pw.text(), pno, tuple(box), self.dlg.reason.text(),
-                          self.dlg.place.text())
+                          self.dlg.place.text(), pdf_password=pd.password)
         except Exception as e:
             QMessageBox.critical(self.win, "Sign with Certificate", f"Signing failed:\n\n{e}")
             return
@@ -230,6 +235,7 @@ def install(win) -> None:
     win.menus["help"].addAction(a["updates"])
     win._reader = None
     QTimer.singleShot(9000, lambda: _updates(win, True))
+    threading.Thread(target=clean_old_temp, daemon=True).start()
 
 
 # -------------------------------------------------------------------- share
@@ -273,7 +279,7 @@ def _share(win) -> None:
             return
         QMessageBox.information(win, "Send by E-mail", "Your mail program cannot receive files from other apps (the new "
                                 "Outlook and Gmail can't). The PDF is now shown in its folder: drag it into your message.")
-        subprocess.Popen(["explorer", "/select,", path])
+        subprocess.Popen([system_program("explorer"), "/select,", path])
         os.startfile("mailto:")
     res.done.connect(finished)
 
@@ -329,7 +335,9 @@ def _scan(win) -> None:
             if pages:
                 _scan_done(win, pages, folder)
         proc.finished.connect(finished)
-        proc.start("powershell", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", script, out])
+        proc.errorOccurred.connect(lambda e: e == QProcess.ProcessError.FailedToStart and QMessageBox.warning(
+            win, "Scan from Scanner", "Windows scanning could not be started."))
+        proc.start(system_program("powershell"), ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", script, out])
     one()
 
 
@@ -339,21 +347,28 @@ def _scan_done(win, pages: list[str], folder: str) -> None:
     out = os.path.join(folder, "Scan.pdf")
     images_to_pdf(pages, out)
     win.add_document(PdfDocument.from_bytes(Path(out).read_bytes(), "Scan.pdf"))
+    shutil.rmtree(folder, ignore_errors=True)
     if QMessageBox.question(win, "Scan from Scanner", "Make the scan searchable now (OCR)?") == QMessageBox.Yes:
         win.actions["ocr"].trigger()
 
 
 # ---------------------------------------------------------------- read aloud
 def _read(win) -> None:
-    if win._reader is not None and win._reader.active:
-        win._reader.stop()
-        return
+    if win._reader is not None:
+        old, win._reader = win._reader, None
+        try:
+            if old.active:
+                old.stop()
+                return
+        except RuntimeError:        # its tab was closed
+            pass
     v = win.view()
     if v is None:
         return
     from folio.ui.speech import Reader
     r = win._reader = Reader(v)
     r.finished.connect(lambda: win.show_message("Reading stopped"))
+    win.tab().aboutToClose.connect(r.stop)
     if not r.start(v.current_page, v.selection_ranges() if v.has_selection() else None):
         QMessageBox.information(win, "Read Aloud", "There is no text to read here. For a scanned document, use Scan & "
                                                    "OCR first.")
@@ -381,7 +396,7 @@ def _verify(win) -> None:
     from folio.core import certsign
     pd = tab.pdfdoc
     try:
-        if pd.path and not pd.modified:
+        if pd.path and os.path.exists(pd.path):     # the file itself: unsaved changes are not part of it
             data = Path(pd.path).read_bytes()
         else:
             data = pd.doc.tobytes(encryption=fitz.PDF_ENCRYPT_KEEP)
@@ -416,31 +431,41 @@ def _visual(win) -> None:
     b = QFileDialog.getOpenFileName(win, "Newer version", os.path.dirname(a), pf)[0] if a else ""
     if not b:
         return
-    out = os.path.join(tempfile.mkdtemp(prefix="folio-compare-"),
-                       sanitize_filename(f"{Path(a).stem} vs {Path(b).stem}")[:80] + ".pdf")
+    folder = tempfile.mkdtemp(prefix="folio-compare-")
+    out = os.path.join(folder, sanitize_filename(f"{Path(a).stem} vs {Path(b).stem}")[:80] + ".pdf")
     from folio.ui.jobs import run_with_progress
 
     def done(res: dict) -> None:
         if not res["different"]:
             QMessageBox.information(win, "Compare Pages Visually", "The two files look exactly the same.")
             return
-        win.open_paths([res["output"]])
+        from folio.core.document import PdfDocument
+        win.add_document(PdfDocument.from_bytes(Path(res["output"]).read_bytes(), os.path.basename(out)))
+        shutil.rmtree(folder, ignore_errors=True)
         win.show_message(f"{len(res['different'])} / {res['pages']} pages look different (see the bookmarks)", 8000)
     run_with_progress(win, win.jobs, "folio.core.compare:visual_compare", "Compare Pages Visually", on_success=done,
                       path_a=a, path_b=b, output=out)
 
 
 # ------------------------------------------------------------------- updates
-class _Check(QThread):
+class _Check(QObject):
+    """Asks GitHub on a plain thread, so closing Folio never has to wait for a slow connection."""
     result = Signal(object)
     failed = Signal(str)
 
-    def run(self) -> None:
+    def start(self) -> None:
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
         from folio.core import updates
         try:
-            self.result.emit(updates.check(__version__))
+            send, value = self.result, updates.check(__version__)
         except Exception as e:
-            self.failed.emit(str(e))
+            send, value = self.failed, str(e)
+        try:
+            send.emit(value)
+        except RuntimeError:        # Folio was closed meanwhile
+            pass
 
 
 def _updates(win, quiet: bool) -> None:
@@ -449,10 +474,10 @@ def _updates(win, quiet: bool) -> None:
         if os.environ.get("QT_QPA_PLATFORM") == "offscreen" or not win.settings.get("updates/auto", True) or \
                 win.settings.get("updates/last", "") == today:
             return
-        win.settings.set("updates/last", today)
     th = win._update_thread = _Check(win)
 
     def got(info) -> None:
+        win.settings.set("updates/last", dt.date.today().isoformat())
         if info is None:
             if not quiet:
                 QMessageBox.information(win, "Check for Updates", f"Folio {__version__} is the newest version.")
@@ -474,5 +499,5 @@ def _updates(win, quiet: bool) -> None:
 
 def _install_update(win, path: str) -> None:
     if win.close_all():
-        subprocess.Popen([path, "/SILENT", "/CLOSEAPPLICATIONS"])
+        subprocess.Popen([path, "/SILENT", "/CLOSEAPPLICATIONS", "/RELAUNCH=1"])
         win.close()

@@ -80,6 +80,11 @@ def run_gui(argv: list[str]) -> int:
     app.setOrganizationName(APP_ORG)
     app.setApplicationVersion(__version__)
     files = [os.path.abspath(a) for a in argv if not a.startswith("-")]
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
+    try:
+        os.chdir(os.path.expanduser("~"))     # do not keep the PDF's folder (a USB stick) busy
+    except OSError:
+        pass
     if "--new-instance" not in argv and _send_to_running_instance(files):
         return 0
     if sys.platform == "win32":

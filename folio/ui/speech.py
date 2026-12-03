@@ -4,8 +4,9 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import threading
 
-from PySide6.QtCore import QObject, QThread, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 
 def is_greek(text: str) -> bool:
@@ -36,6 +37,8 @@ def synthesize(text: str, rate: float = 1.0) -> bytes:
         match = [v for v in SpeechSynthesizer.all_voices if v.language.lower().startswith(want)]
         if match:
             syn.voice = match[0]
+        elif want == "el":
+            raise LookupError("Windows has no Greek voice. Add one in Windows Settings > Time & language > Speech")
         syn.options.speaking_rate = rate
         stream = await syn.synthesize_text_to_stream_async(text)
         size = int(stream.size)
@@ -46,24 +49,11 @@ def synthesize(text: str, rate: float = 1.0) -> bytes:
     return asyncio.run(go())
 
 
-class _Synth(QThread):
-    ready = Signal(int, bytes)
-    failed = Signal(str)
-
-    def __init__(self, no: int, text: str, rate: float, parent=None):
-        super().__init__(parent)
-        self.no, self.text, self.rate = no, text, rate
-
-    def run(self) -> None:
-        try:
-            self.ready.emit(self.no, synthesize(self.text, self.rate))
-        except Exception as e:
-            self.failed.emit(str(e))
-
-
 class Reader(QObject):
     """Reads a document from a page on, marking the sentence being read."""
     finished = Signal()
+    _made = Signal(int, bytes)
+    _failed = Signal(str)
 
     def __init__(self, view, rate: float = 1.0):
         super().__init__(view)
@@ -71,7 +61,9 @@ class Reader(QObject):
         self._queue: list[tuple[int, int, int]] = []
         self._i = -1
         self._audio: dict[int, bytes] = {}
-        self._threads: dict[int, _Synth] = {}
+        self._busy: set[int] = set()
+        self._made.connect(self._ready)
+        self._failed.connect(self._give_up)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._next)
@@ -101,18 +93,36 @@ class Reader(QObject):
             self._page += 1
 
     def _prepare(self, k: int) -> None:
-        if k in self._audio or k in self._threads or k >= len(self._queue):
+        if k in self._audio or k in self._busy or k >= len(self._queue):
             return
         pno, a, b = self._queue[k]
-        th = _Synth(k, " ".join(self.view.page_text(pno).text[a:b].split()), self.rate, self)
-        self._threads[k] = th
-        th.ready.connect(self._ready)
-        th.failed.connect(lambda e: (self.view.message.emit(f"Read aloud failed: {e}"), self.stop()))
-        th.start()
+        self._busy.add(k)
+        text = " ".join(self.view.page_text(pno).text[a:b].split())
+
+        def work() -> None:         # a plain thread: closing the tab never has to wait for it
+            try:
+                data = synthesize(text, self.rate)
+            except Exception as e:
+                send, args = self._failed, (str(e),)
+            else:
+                send, args = self._made, (k, data)
+            try:
+                send.emit(*args)
+            except RuntimeError:    # the tab is gone
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _give_up(self, why: str) -> None:
+        if self.active:
+            self.view.message.emit(f"Read aloud failed: {why}")
+            self.stop()
 
     def _ready(self, k: int, data: bytes) -> None:
+        self._busy.discard(k)
+        if not self.active:
+            return
         self._audio[k] = data
-        if self.active and k == self._i:
+        if k == self._i:
             self._play()
 
     def _next(self) -> None:
@@ -120,12 +130,16 @@ class Reader(QObject):
             return
         self._audio.pop(self._i, None)
         self._i += 1
-        self._load()
-        if self._i >= len(self._queue):
+        try:
+            self._load()
+            if self._i >= len(self._queue):
+                self.stop()
+                return
+            self._prepare(self._i)
+            self._prepare(self._i + 1)
+        except (IndexError, ValueError, RuntimeError):      # the document was changed meanwhile
             self.stop()
             return
-        self._prepare(self._i)
-        self._prepare(self._i + 1)
         if self._i in self._audio:
             self._play()
 
@@ -153,6 +167,8 @@ class Reader(QObject):
         self._timer.start(int(1000 * max(0.2, (len(data) - 44) / per_second)) + 60)
 
     def stop(self) -> None:
+        if not self.active:
+            return
         self.active = False
         self._timer.stop()
         try:
@@ -162,7 +178,5 @@ class Reader(QObject):
                 os.remove(self._file)
         except (OSError, RuntimeError, ImportError):
             pass
-        for th in list(self._threads.values()):
-            th.wait(3000)
-        self._threads.clear()
+        self._audio.clear()
         self.finished.emit()

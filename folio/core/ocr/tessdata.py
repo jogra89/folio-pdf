@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-from folio.util import app_data_dir
+from folio.util import app_data_dir, find_program
 
 URLS = {
     "best": "https://github.com/tesseract-ocr/tessdata_best/raw/main/{code}.traineddata",
@@ -28,7 +28,7 @@ COMMON_EXE_PATHS = [
 
 
 def find_tesseract(configured: str | None = None) -> str | None:
-    for cand in [configured, shutil.which("tesseract"), *COMMON_EXE_PATHS]:
+    for cand in [configured, find_program("tesseract"), *COMMON_EXE_PATHS]:
         if cand and os.path.isfile(cand):
             return cand
     return None

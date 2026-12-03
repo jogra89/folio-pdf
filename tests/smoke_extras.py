@@ -93,3 +93,25 @@ def run(win, jobdir: Path, check, pump, wait_idle) -> None:
         if os.path.basename(tab.pdfdoc.path or "") in ("extras.pdf", "signed.pdf"):
             tab.pdfdoc.saved_state_id = tab.pdfdoc.state_id
             win.close_tab(i)
+
+    # closing a tab while it is read aloud
+    import winsound
+    real_play, real_synth = winsound.PlaySound, speech.synthesize
+    winsound.PlaySound = lambda *a: None
+    speech.synthesize = lambda text, rate=1.0: bytes(64044)
+    try:
+        win.open_paths([str(path)])
+        F._read(win)
+        reader = win._reader
+        pump(0.2)
+        was = reader is not None and reader.active
+        win.tab().pdfdoc.saved_state_id = win.tab().pdfdoc.state_id
+        win.close_tab(win.tabs.currentIndex())
+        check("closing a tab stops Read Aloud", was and not reader.active, f"{was}")
+        pump(0.3)
+        win.open_paths([str(path)])
+        F._read(win)
+        check("Read Aloud works again afterwards", win._reader is not None and win._reader.active)
+        F._read(win)
+    finally:
+        winsound.PlaySound, speech.synthesize = real_play, real_synth

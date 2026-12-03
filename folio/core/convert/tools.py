@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import glob
 import os
-import shutil
 import subprocess
 import sys
 from functools import lru_cache
+
+from folio.util import find_program
 
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -14,7 +15,7 @@ NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 @lru_cache(maxsize=1)
 def ghostscript() -> str | None:
     for name in ("gswin64c", "gswin32c", "gs"):
-        p = shutil.which(name)
+        p = find_program(name)
         if p:
             return p
     cands = sorted(glob.glob(r"C:\Program Files\gs\gs*\bin\gswin64c.exe"), reverse=True)
@@ -24,7 +25,7 @@ def ghostscript() -> str | None:
 
 @lru_cache(maxsize=1)
 def libreoffice() -> str | None:
-    p = shutil.which("soffice")
+    p = find_program("soffice")
     if p:
         return p
     for c in (r"C:\Program Files\LibreOffice\program\soffice.exe",
@@ -40,7 +41,7 @@ def edge() -> str | None:
               r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"):
         if os.path.exists(c):
             return c
-    return shutil.which("msedge")
+    return find_program("msedge")
 
 
 @lru_cache(maxsize=4)

@@ -178,9 +178,8 @@ def strip_invisible_text(page: fitz.Page) -> bool:
     trace = page.get_texttrace()
     if not trace or any(s["type"] != 3 for s in trace):
         return False
-    page.add_redact_annot(page.rect)
-    page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE,
-                          text=fitz.PDF_REDACT_TEXT_REMOVE)
+    from folio.core.edit import remove_text
+    remove_text(page, page.rect)
     return True
 
 

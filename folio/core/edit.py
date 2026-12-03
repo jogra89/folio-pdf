@@ -39,13 +39,36 @@ def _family(font: str, flags: int) -> str:
     return ("serif" if serif else "sans") + ("-bold" if bold else "")
 
 
+def remove_text(page: fitz.Page, rect) -> None:
+    """Remove the text in rect only. Redaction marks the user has not applied yet stay pending (applying is
+    per page and would include them), and links are kept."""
+    doc, rect = page.parent, fitz.Rect(rect)
+    held = [a.xref for a in page.annots(types=[fitz.PDF_ANNOT_REDACT])]
+    _refresh_links(page)
+    links = [lk for lk in page.get_links() if fitz.Rect(lk["from"]).intersects(rect)]
+    for x in held:
+        doc.xref_set_key(x, "Subtype", "/Square")
+    try:
+        page.add_redact_annot(rect, cross_out=False)
+        page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE,
+                              text=fitz.PDF_REDACT_TEXT_REMOVE)
+    finally:
+        for x in held:
+            doc.xref_set_key(x, "Subtype", "/Redact")
+    _refresh_links(page)
+    left = [tuple(round(v) for v in lk["from"]) for lk in page.get_links()]
+    for lk in links:
+        if tuple(round(v) for v in lk["from"]) not in left:
+            page.insert_link({k: v for k, v in lk.items() if k not in ("xref", "id")})
+    if links:
+        _refresh_links(page)
+
+
 def replace_line(page: fitz.Page, line: dict, new_text: str) -> None:
     """Remove the line's text and write new text at the same baseline, size, colour and a matching
     font family (sans/serif/mono, bold). Images and drawings under the line are kept."""
     rect = fitz.Rect(line["bbox"])
-    page.add_redact_annot(rect + (0.3, 0.6, -0.3, -0.6), cross_out=False)
-    page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE,
-                          text=fitz.PDF_REDACT_TEXT_REMOVE)
+    remove_text(page, rect + (0.3, 0.6, -0.3, -0.6))
     if not new_text.strip():
         return
     fontname, fontfile = _font(_family(line["font"], line["flags"]), new_text)
@@ -158,16 +181,32 @@ def text_block_at(page: fitz.Page, point) -> dict | None:
             ys = [r[0]["bbox"][1] for r in rows]
             pitch = (ys[-1] - ys[0]) / (len(ys) - 1) / main["size"]
         return {"bbox": fitz.Rect(block["bbox"]), "text": out, "size": main["size"], "color": main["color"],
-                "font": main["font"], "flags": main["flags"], "pitch": pitch}
+                "font": main["font"], "flags": main["flags"], "pitch": pitch, "rows": len(rows),
+                "align": _alignment(rows)}
     return None
+
+
+def _alignment(rows: list[list]) -> int:
+    """0 left, 1 centred, 2 right, 3 justified."""
+    if len(rows) < 2:
+        return 0
+    x0 = [min(ln["bbox"][0] for ln in r) for r in rows]
+    x1 = [max(ln["bbox"][2] for ln in r) for r in rows]
+    mid = [(a + b) / 2 for a, b in zip(x0, x1)]
+
+    def same(v, tol=2.0):
+        return max(v) - min(v) <= tol
+    if same(x0):
+        return 3 if len(rows) > 2 and same(x1[:-1], 1.5) else 0
+    if same(mid):
+        return 1
+    return 2 if same(x1) else 0
 
 
 def replace_block(page: fitz.Page, block: dict, text: str) -> fitz.Rect:
     """Replace a paragraph: the new text re-flows inside the same width and may grow downwards."""
     rect = fitz.Rect(block["bbox"])
-    page.add_redact_annot(rect + (0.3, 0.6, -0.3, -0.6), cross_out=False)
-    page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE,
-                          text=fitz.PDF_REDACT_TEXT_REMOVE)
+    remove_text(page, rect + (0.3, 0.6, -0.3, -0.6))
     if not text.strip():
         return rect
     fontname, fontfile = _font(_family(block["font"], block["flags"]), text)
@@ -176,12 +215,21 @@ def replace_block(page: fitz.Page, block: dict, text: str) -> fitz.Rect:
     kw = {"fontfile": fontfile} if fontfile else {}
     if block.get("pitch"):
         kw["lineheight"] = max(0.9, min(2.5, block["pitch"]))
-    size = block["size"]
-    limit = page.rect.height if page.rotation in (0, 180) else page.rect.width
+    size, align = block["size"], block.get("align", 0)
+    width, limit = (page.rect.width, page.rect.height) if page.rotation in (0, 180) else \
+        (page.rect.height, page.rect.width)
+    x0, x1 = rect.x0, rect.x1 + 2
+    if block.get("rows", 2) == 1:           # a single line may grow to the edge of the page before it wraps
+        if abs(rect.x0 + rect.x1 - width) < 8 and rect.x0 > width * 0.15:      # a heading centred on the page
+            align, x0, x1 = 1, 36, width - 36
+        else:
+            x1 = max(x1, width - 36)
+    elif align == 1:
+        x0 -= 2
     while True:
-        box = fitz.Rect(rect.x0, rect.y0, rect.x1 + 2, rect.y1 + size * 0.4)
+        box = fitz.Rect(x0, rect.y0, x1, rect.y1 + size * 0.4)
         while True:
-            if page.insert_textbox(box, text, fontsize=size, fontname=fontname, color=color, **kw) >= 0:
+            if page.insert_textbox(box, text, fontsize=size, fontname=fontname, color=color, align=align, **kw) >= 0:
                 if fontfile:
                     fix_tounicode(page, fontname)
                 return box
@@ -207,17 +255,38 @@ def image_at(page: fitz.Page, point) -> dict | None:
 
 def move_image(page: fitz.Page, img: dict, rect) -> None:
     """Move / resize (rect=None: delete) one image."""
-    doc = page.parent
-    uses = sum(1 for p in doc for i in p.get_image_info(xrefs=True) if i.get("xref") == img["xref"])
+    doc, xref = page.parent, img["xref"]
+    uses = sum(1 for i in page.get_image_info(xrefs=True) if i.get("xref") == xref)
+    for pno in range(doc.page_count):        # look closely only at pages that list this image
+        if uses > 1:
+            break
+        if pno != page.number and any(i[0] == xref for i in doc.get_page_images(pno)):
+            uses += sum(1 for i in doc[pno].get_image_info(xrefs=True) if i.get("xref") == xref)
     if uses > 1:
         raise ValueError("This image is used more than once in the document and cannot be moved separately")
-    pix = fitz.Pixmap(doc, img["xref"])
-    smask = doc.extract_image(img["xref"]).get("smask", 0)
-    if pix.colorspace and pix.colorspace.n > 3:
-        pix = fitz.Pixmap(fitz.csRGB, pix)
-    if smask:
-        pix = fitz.Pixmap(pix if not pix.alpha else fitz.Pixmap(pix, 0), fitz.Pixmap(doc, smask))
-    page.delete_image(img["xref"])
+    kw = {}
+    if rect is not None:
+        try:
+            raw = doc.extract_image(xref)
+        except Exception:
+            raw = {}
+        if not raw:
+            raise ValueError("This kind of image cannot be moved")
+        smask = raw.get("smask", 0)
+        kind, cs = doc.xref_get_key(xref, "ColorSpace")
+        if kind == "xref":
+            cs = doc.xref_object(int(cs.split()[0]))
+        plain = doc.xref_get_key(xref, "Decode")[0] == "null" and             any(k in cs for k in ("DeviceRGB", "DeviceGray", "ICCBased")) and "Indexed" not in cs
+        if raw.get("ext") == "jpeg" and raw.get("colorspace") in (1, 3) and plain and not smask:
+            kw = {"stream": raw["image"]}     # the photo itself, without compressing it again
+        else:
+            pix = fitz.Pixmap(doc, xref)
+            if pix.colorspace and pix.colorspace.n > 3:
+                pix = fitz.Pixmap(fitz.csRGB, pix)
+            if smask:
+                pix = fitz.Pixmap(pix if not pix.alpha else fitz.Pixmap(pix, 0), fitz.Pixmap(doc, smask))
+            kw = {"pixmap": pix}
+    page.delete_image(xref)
     doc.InsertedImages = {}   # or PyMuPDF would re-use the image that was just blanked
     if rect is not None:
-        page.insert_image(fitz.Rect(rect), pixmap=pix, keep_proportion=False, rotate=page.rotation)
+        page.insert_image(fitz.Rect(rect), keep_proportion=False, rotate=page.rotation, **kw)
