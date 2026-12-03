@@ -352,7 +352,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("file", nargs="?")
     s.add_argument("-o", "--output", help="output file (default: overwrite the input)")
     s.add_argument("-l", "--lang", default="eng", help='languages, e.g. "ell+eng"')
-    s.add_argument("--engine", default="auto", choices=["auto", "tesseract", "mupdf", "windows"])
+    s.add_argument("--engine", default="auto", choices=["auto", "folio", "tesseract", "mupdf", "windows"])
     s.add_argument("--model", default="auto", choices=["auto", "system", "best", "fast"])
     s.add_argument("--mode", default="skip", choices=["skip", "redo", "force"],
                    help="skip pages with text / redo old OCR / OCR all pages")

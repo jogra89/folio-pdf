@@ -1,5 +1,6 @@
 """OCR engines. All return lines of words with boxes in *image pixel* coordinates.
 
+* folio     – Folio AI: several neural recognisers that check each other (see neural.py); the default
 * tesseract – Tesseract CLI (most accurate; word confidences; orientation detection)
 * mupdf     – Tesseract built into MuPDF (only needs .traineddata files, no installation)
 * windows   – Windows.Media.Ocr (built into Windows 10/11; very fast; one language at a time)
@@ -306,12 +307,66 @@ class WindowsEngine(Engine):
         return out
 
 
-ENGINES = {"tesseract": TesseractEngine, "mupdf": MuPdfEngine, "windows": WindowsEngine}
+class NeuralEngine(Engine):
+    """Folio AI (neural.py). Languages it does not know are handed to Tesseract / Windows OCR."""
+    id = "folio"
+    name = "Folio AI (most accurate)"
+
+    def __init__(self, exe: str | None = None, model: str = "auto"):
+        self.exe, self.model = exe, model
+        self._langs: list[str] = ["eng"]
+
+    def available(self) -> bool:
+        from folio.core.ocr import neural
+        if not neural.installed():
+            return False
+        try:
+            import onnxruntime  # noqa: F401
+            return True
+        except ImportError:
+            return False
+
+    def _fallback(self) -> Engine | None:
+        for eid in ("tesseract", "mupdf", "windows"):
+            eng = make_engine(eid, self.exe, self.model)
+            if eng.available():
+                return eng
+        return None
+
+    def languages(self) -> list[str]:
+        from folio.core.ocr import neural
+        fb = self._fallback()
+        return sorted(set(neural.LANGS) | set(fb.languages() if fb else []))
+
+    def recognize(self, gray, langs, dpi):
+        import cv2
+        from folio.core.ocr import neural
+        self._langs = list(langs)
+        if not neural.supports(langs):
+            fb = self._fallback()
+            if fb is None:
+                raise EngineError("No OCR engine for " + "+".join(langs) + ". Install Tesseract for this language.")
+            return fb.recognize(gray, langs, dpi)
+        bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR) if gray.ndim == 2 else gray
+        out = []
+        for row in neural.read_lines(bgr, list(langs)):
+            out.append(Line([Word(t, float(q[:, 0].min()), float(q[:, 1].min()), float(q[:, 0].max()),
+                                  float(q[:, 1].max()), round(100 * p, 1)) for t, p, q in row]))
+        return out
+
+    def detect_orientation(self, gray, dpi):
+        import cv2
+        from folio.core.ocr import neural
+        bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR) if gray.ndim == 2 else gray
+        return neural.orientation(bgr, self._langs)
+
+
+ENGINES = {"folio": NeuralEngine, "tesseract": TesseractEngine, "mupdf": MuPdfEngine, "windows": WindowsEngine}
 
 
 def make_engine(engine_id: str, exe: str | None = None, model: str = "auto") -> Engine:
     if engine_id == "auto":
-        for eid in ("tesseract", "mupdf", "windows"):
+        for eid in ("folio", "tesseract", "mupdf", "windows"):
             eng = make_engine(eid, exe, model)
             if eng.available():
                 return eng

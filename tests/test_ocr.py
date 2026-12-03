@@ -9,7 +9,7 @@ from tests.ocr_samples import TEXT_EL, TEXT_EN, cer, image_pdf, make_source_page
 
 ENGINES = [e.id for e in available_engines()]
 pytestmark = pytest.mark.skipif(not ENGINES, reason="no OCR engine available")
-ENGINE = "tesseract" if "tesseract" in ENGINES else ENGINES[0] if ENGINES else "auto"
+ENGINE = "folio" if "folio" in ENGINES else "tesseract" if "tesseract" in ENGINES else ENGINES[0] if ENGINES else "auto"
 
 
 def test_script_fix():
@@ -95,3 +95,35 @@ def test_skip_and_redo(scans, tmp_path):
     born_digital = str(tmp_path / "digital.pdf")
     src.save(born_digital)
     assert ocr_page(born_digital, 0, {"engine": ENGINE})["status"] == "skipped"
+
+
+@pytest.mark.skipif("folio" not in ENGINES, reason="Folio AI models not installed")
+@pytest.mark.parametrize("turn", [0, 90, 180, 270])
+def test_folio_ai_orientation(turn):
+    import cv2
+    import numpy as np
+    from folio.core.ocr import neural
+    doc = fitz.open()
+    make_source_page(doc, TEXT_EL)
+    img = np.rot90(render_gray(doc[0]), turn // 90)      # counter-clockwise turn
+    got = neural.orientation(cv2.cvtColor(np.ascontiguousarray(img), cv2.COLOR_GRAY2BGR), ["ell", "eng"])
+    assert got is not None and got[0] == turn and (turn == 0 or got[1] >= 2.0)
+
+
+@pytest.mark.skipif("folio" not in ENGINES, reason="Folio AI models not installed")
+def test_folio_ai_mixed_alphabets():
+    """Greek and Latin letters that look alike must end up in the right alphabet (search depends on it)."""
+    import cv2
+    from folio.core.ocr import neural
+    doc = fitz.open()
+    make_source_page(doc, "Windows 11 Pro και Microsoft Office. ΤΟ ΚΕΙΜΕΝΟ ΜΕ ΤΟΝΟΥΣ των πελατών, Adobe Acrobat.")
+    lines = neural.read_lines(cv2.cvtColor(render_gray(doc[0]), cv2.COLOR_GRAY2BGR), ["ell", "eng"])
+    text = " ".join(t for ln in lines for t, _c, _q in ln)
+    for word in ("Windows", "Pro", "και", "Microsoft", "ΤΟ", "ΚΕΙΜΕΝΟ", "ΜΕ", "των", "πελατών,", "Adobe", "Acrobat."):
+        assert word in text.split(), (word, text)
+
+
+def test_greek_latin_lookalikes():
+    from folio.core.ocr import neural as n
+    assert n.purify("TO", True) == "ΤΟ" and n.purify("Wίηdows", True) == "Windows"
+    assert n.purify("A4", True) == "A4" and n.purify("κaι", False) == "και"

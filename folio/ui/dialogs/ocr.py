@@ -17,7 +17,8 @@ from folio.ui.dialogs.pages import PageRangeEdit
 COMMON = ["eng", "ell", "deu", "fra", "spa", "ita", "por", "nld", "rus", "tur", "pol", "ara", "chi_sim", "jpn"]
 ENGINE_LABELS = {
     "auto": "Automatic (most accurate available)",
-    "tesseract": "Tesseract — most accurate",
+    "folio": "Folio AI — most accurate",
+    "tesseract": "Tesseract",
     "mupdf": "Built-in Tesseract — no installation needed",
     "windows": "Windows OCR — fastest",
 }
@@ -37,7 +38,7 @@ class OcrOptions(QWidget):
         eng_box = QGroupBox("Engine")
         eg = QGridLayout(eng_box)
         self.engine = QComboBox()
-        for eid in ("auto", "tesseract", "mupdf", "windows"):
+        for eid in ("auto", "folio", "tesseract", "mupdf", "windows"):
             try:
                 ok = eid == "auto" or make_engine(eid).available()
             except Exception:
@@ -166,7 +167,7 @@ class OcrOptions(QWidget):
         eng = self._engine()
         checked = set(self.languages()) or set(self._saved_langs or [])
         langs = eng.languages() if eng else []
-        if eng is not None and eng.id != "windows":
+        if eng is not None and eng.id in ("tesseract", "mupdf"):
             for kind in ("best", "fast"):
                 langs = sorted(set(langs) | {c for c in tessdata.installed_codes(tessdata.model_dir(kind))
                                              if c not in ("osd", "equ") and not c.startswith("script/")})
@@ -210,7 +211,7 @@ class OcrOptions(QWidget):
         self.lang_summary.setText(f"Selected: {names}{note}")
         best = tessdata.model_dir("best")
         missing = [c for c in langs if not (best / f"{c}.traineddata").exists()]
-        if eng is None or eng.id == "windows":
+        if eng is None or eng.id in ("windows", "folio"):
             self.model_status.setText("")
         elif not missing:
             self.model_status.setText("Best-accuracy models are installed for the selected languages.")
@@ -218,7 +219,7 @@ class OcrOptions(QWidget):
             self.model_status.setText("Best-accuracy models not downloaded for: "
                                       + ", ".join(display_name(c) for c in missing)
                                       + " (installed models are used meanwhile).")
-        self.download.setEnabled(bool(missing) and eng is not None and eng.id != "windows")
+        self.download.setEnabled(bool(missing) and eng is not None and eng.id in ("tesseract", "mupdf"))
 
     def options(self) -> dict:
         mode = next((k for k, rb in self.mode.items() if rb.isChecked()), "skip") if self.mode else "skip"

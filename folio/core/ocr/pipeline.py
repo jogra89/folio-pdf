@@ -21,7 +21,7 @@ from folio.core.ocr.engines import EngineError, make_engine
 from folio.core.ocr.scripts import fix_lines
 
 DEFAULTS = {
-    "engine": "auto",      # auto | tesseract | mupdf | windows
+    "engine": "auto",      # auto | folio | tesseract | mupdf | windows
     "langs": ["eng"],
     "dpi": "auto",         # auto | 200 | 300 | 400 | 600
     "mode": "skip",        # skip pages with text | redo (replace old OCR) | force (all pages)
@@ -103,6 +103,8 @@ def _ocr_page(doc: fitz.Document, pno: int, o: dict) -> dict:
         engine = make_engine(o["engine"], o.get("tesseract"), o.get("model", "auto"))
     except EngineError as e:
         return {"pno": pno, "status": "error", "error": str(e)}
+    if hasattr(engine, "_langs") and engine.id == "folio":
+        engine._langs = list(o["langs"])
     dpi = choose_dpi(page, o["dpi"])
     orig_rot = page.rotation
     rotation = None
@@ -116,7 +118,7 @@ def _ocr_page(doc: fitz.Document, pno: int, o: dict) -> dict:
         gray = render()
         if o["autorotate"] and kind != "text":
             osd = engine.detect_orientation(gray, dpi)
-            if osd is None and engine.id != "tesseract":
+            if osd is None and engine.id not in ("tesseract", "folio"):
                 from folio.core.ocr.engines import TesseractEngine
                 helper = TesseractEngine(o.get("tesseract"))
                 osd = helper.detect_orientation(gray, dpi) if helper.available() else None
@@ -125,7 +127,7 @@ def _ocr_page(doc: fitz.Document, pno: int, o: dict) -> dict:
                 page.set_rotation(rotation)
                 gray = render()
         work = gray
-        if o["clean"]:
+        if o["clean"] and engine.id != "folio":   # the neural engine is trained on raw scans
             work = pp.normalize_background(work)
             # measured: median denoise helps Tesseract on noisy scans, slightly hurts Windows OCR
             if o.get("denoise", engine.id != "windows"):
@@ -241,11 +243,46 @@ def ocr_image(png: bytes, options: dict | None = None, progress: Callable | None
     if gray is None:
         raise ValueError("Unreadable image")
     engine = make_engine(o["engine"], o.get("tesseract"), o.get("model", "auto"))
-    if o["clean"]:
+    if o["clean"] and engine.id != "folio":
         gray = pp.normalize_background(gray)
     lines = engine.recognize(gray, list(o["langs"]), int(o.get("dpi_value", 300)))
     fix_lines(lines)
     return "\n".join(" ".join(w.text for w in ln.words) for ln in lines if ln.words)
+
+
+def recognize_image(gray: np.ndarray, dpi: int, options: dict | None = None) -> list[list[tuple]]:
+    """Clean, deskew and recognise one grayscale image.
+
+    Returns lines of (text, (x0, y0, x1, y1)) words in the pixels of the image passed in.
+    """
+    import cv2
+    o = {**DEFAULTS, **(options or {})}
+    engine = make_engine(o["engine"], o.get("tesseract"), o.get("model", "auto"))
+    work = gray
+    if o["clean"] and engine.id != "folio":
+        work = pp.normalize_background(work)
+        if o.get("denoise", engine.id != "windows"):
+            work = pp.denoise(work)
+    inv = None
+    angle = pp.estimate_skew(work) if o["deskew"] else 0.0
+    if angle:
+        work, m = pp.rotate(work, angle)
+        inv = cv2.invertAffineTransform(m)
+    lines = engine.recognize(work, list(o["langs"]), dpi)
+    fix_lines(lines)
+
+    def box(w) -> tuple:
+        if inv is None:
+            return (w.x0, w.y0, w.x1, w.y1)
+        pts = np.array([[w.x0, w.y0, 1], [w.x1, w.y0, 1], [w.x1, w.y1, 1], [w.x0, w.y1, 1]], float)
+        q = pts @ inv.T
+        return (float(q[:, 0].min()), float(q[:, 1].min()), float(q[:, 0].max()), float(q[:, 1].max()))
+    out = []
+    for ln in lines:
+        words = [(w.text, box(w)) for w in ln.words if _keep(w)]
+        if words:
+            out.append(words)
+    return out
 
 
 def _init_worker() -> None:
