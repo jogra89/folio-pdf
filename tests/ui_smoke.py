@@ -80,6 +80,9 @@ def main() -> int:
     tab = win.tab()
     tab.sidebar.show_panel("thumbs")
     pump(1.0)
+    t0 = time.perf_counter()
+    while not tab.thumbs.model_.pixmaps and time.perf_counter() - t0 < 8:      # a busy PC needs a moment longer
+        pump(0.05)
     shot(win, "02_thumbs")
     check("thumbnails rendered", len(tab.thumbs.model_.pixmaps) > 0, f"{len(tab.thumbs.model_.pixmaps)} thumbs")
 
@@ -282,6 +285,18 @@ def main() -> int:
     shot(win, "12_after_ocr_search")
     win.actions["undo"].trigger()
     check("undo OCR", not stab.pdfdoc.doc[0].get_text().strip())
+    # one click in the "looks scanned" banner: no dialog, no download, Greek and English
+    from PySide6.QtWidgets import QPushButton
+    from folio.ui.features.ocr import _check_scanned
+    _check_scanned(win, stab)
+    buttons = stab.container.banner.findChildren(QPushButton)
+    next(b for b in buttons if b.property("accent")).click()
+    t0 = time.perf_counter()
+    while not stab.pdfdoc.doc[1].get_text().strip() and time.perf_counter() - t0 < 120:
+        pump(0.05)
+    check("one-click OCR from the banner", cer(TEXT_EL, stab.pdfdoc.doc[1].get_text()) < 0.02,
+          f"{time.perf_counter() - t0:.1f}s")
+    win.actions["undo"].trigger()
     # copy text from an area of the scanned page
     win.set_tool("ocr_area")
     v2 = stab.view

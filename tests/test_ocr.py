@@ -1,4 +1,7 @@
 """OCR tests (need Tesseract or Windows OCR; skipped otherwise)."""
+import os
+import unicodedata
+
 import pymupdf as fitz
 import pytest
 
@@ -127,3 +130,115 @@ def test_greek_latin_lookalikes():
     from folio.core.ocr import neural as n
     assert n.purify("TO", True) == "ΤΟ" and n.purify("Wίηdows", True) == "Windows"
     assert n.purify("A4", True) == "A4" and n.purify("κaι", False) == "και"
+
+
+@pytest.mark.skipif("folio" not in ENGINES, reason="Folio AI models not installed")
+def test_folio_ai_polytonic_text_layer(tmp_path):
+    """Ancient / polytonic Greek: breathings and accents are read and can be searched in the finished PDF."""
+    words = "Ἐν ἀρχῇ ἦν ὁ Λόγος, καὶ ὁ Λόγος ἦν πρὸς τὸν Θεόν, καὶ Θεὸς ἦν ὁ Λόγος. Τῇ αὐτῇ ἡμέρᾳ ἡ Ἑλλὰς ἑορτάζει."
+    font = r"C:\Windows\Fonts\times.ttf"
+    if not os.path.exists(font):
+        pytest.skip("no polytonic font")
+    src = fitz.open()
+    src.new_page().insert_textbox(fitz.Rect(70, 80, 525, 400), words, fontsize=14, lineheight=1.5,
+                                  fontname="F0", fontfile=font)
+    path = image_pdf([render_gray(src[0])], str(tmp_path / "poly.pdf"))
+    out = str(tmp_path / "poly_ocr.pdf")
+    ocr_document(path, out, {"engine": "folio", "langs": ["ell", "eng"]}, workers=1)
+    res = fitz.open(out)
+    assert cer(unicodedata.normalize("NFC", words), res[0].get_text()) < 0.03, res[0].get_text()
+    assert res[0].search_for("ἀρχῇ")
+
+
+@pytest.mark.skipif("folio" not in ENGINES, reason="Folio AI models not installed")
+def test_folio_ai_codes_and_addresses():
+    """Signs only the second reader knows (@ # _) and codes made of look-alike letters."""
+    import cv2
+    from folio.core.ocr import neural
+    doc = fitz.open()
+    make_source_page(doc, "Στείλτε email στο info@example.gr ή maria_k@example.com. Χαρτί A4, κωδικός B-2040 #15.")
+    lines = neural.read_lines(cv2.cvtColor(render_gray(doc[0]), cv2.COLOR_GRAY2BGR), ["ell", "eng"])
+    got = " ".join(t for ln in lines for t, _c, _q in ln).split()
+    for word in ("info@example.gr", "maria_k@example.com.", "A4,", "B-2040", "#15.", "κωδικός"):
+        assert word in got, (word, got)
+
+
+@pytest.mark.skipif("folio" not in ENGINES, reason="Folio AI models not installed")
+def test_folio_ai_word_boxes_cover_the_words():
+    """Selecting and highlighting: every word box must lie on its printed word."""
+    import cv2
+    from folio.core.ocr import neural
+    doc = fitz.open()
+    page = make_source_page(doc, TEXT_EL) or doc[0]
+    img = render_gray(page)
+    k = img.shape[1] / page.rect.width
+    truth = [(w[4], [v * k for v in w[:4]]) for w in page.get_text("words")]
+    got = [(t, [q[:, 0].min(), q[:, 1].min(), q[:, 0].max(), q[:, 1].max()])
+           for ln in neural.read_lines(cv2.cvtColor(img, cv2.COLOR_GRAY2BGR), ["ell", "eng"]) for t, _c, q in ln]
+    good = sum(any(t == w and abs(b[0] - tb[0]) < 0.12 * (tb[3] - tb[1]) + 2 and abs(b[2] - tb[2]) < 0.12 * (tb[3] - tb[1]) + 2
+                   for t, b in got) for w, tb in truth)
+    assert good >= 0.9 * len(truth), (good, len(truth))
+
+
+def test_ocr_worker_plan():
+    """Several pages at once only when memory allows it (each page worker needs over 1 GB)."""
+    from folio.util import plan_ocr
+    assert plan_ocr(100, free_gb=3, cores=4) == (1, 4)
+    assert plan_ocr(100, free_gb=0.5, cores=16)[0] == 1
+    assert plan_ocr(1, free_gb=60, cores=16) == (1, 8)
+    w, t = plan_ocr(100, free_gb=60, cores=16)
+    assert 4 <= w <= 8 and w * t <= 16
+    assert plan_ocr(2, free_gb=60, cores=16) == (2, 8)       # a short document: more threads per page
+    w, t = plan_ocr(100, free_gb=7, cores=16)
+    assert w * 1.4 <= 6 and w * t <= 16
+
+
+def test_replace_file_on_another_drive(tmp_path, monkeypatch):
+    """Batch OCR writes to the temp folder; the PDF may be on another drive, where Windows cannot rename."""
+    import errno
+    from folio.core import pages
+    real = os.replace
+
+    def replace(a, b):
+        if os.path.dirname(a) != os.path.dirname(b):
+            raise OSError(errno.EXDEV, "The system cannot move the file to a different disk drive")
+        real(a, b)
+    monkeypatch.setattr(pages.os, "replace", replace)
+    (tmp_path / "t").mkdir()
+    src, dst = tmp_path / "t" / "new.pdf", tmp_path / "old.pdf"
+    src.write_bytes(b"new")
+    dst.write_bytes(b"old")
+    pages.replace_file(str(src), str(dst))
+    assert dst.read_bytes() == b"new" and not src.exists() and not list(tmp_path.glob("*.folio-tmp"))
+
+
+def test_ocr_dialog_offers_no_downloads():
+    """Greek and English are part of the installer: the dialog must not send anyone to download models."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton
+    from folio.ui.dialogs.ocr import OcrOptions
+
+    class Settings(dict):
+        def get_json(self, k, d=None):
+            return self.get(k, d)
+    app = QApplication.instance() or QApplication([])
+    w = OcrOptions(Settings())
+    texts = [x.text() for cls in (QLabel, QPushButton) for x in w.findChildren(cls)]
+    texts += [c.itemText(i) for c in w.findChildren(QComboBox) for i in range(c.count())]
+    assert not [t for t in texts if "download" in t.lower() and "nothing to download" not in t.lower()]
+    if "folio" in ENGINES:
+        assert {"ell", "eng"} <= set(w.languages())
+    assert app is not None
+
+
+def test_ancient_accents_only_in_ancient_text():
+    """Modern text must not get breathings (a search for "Αρ." would miss "Ἀρ."); quotations keep theirs."""
+    from folio.core.ocr.neural import settle_accents, to_modern
+    assert to_modern("Ἀρ.") == "Αρ." and to_modern("κατὰ") == "κατά" and to_modern("τὸν") == "τον"
+    assert to_modern("ἡμέρᾳ") == "ημέρα" and to_modern("Μαΐου") == "Μαΐου" and to_modern("τοῦ") == "του"
+    modern = ["Ο", "αριθμός", "του", "τιμολογίου", "είναι", "γραμμένος", "επάνω", "δεξιά"]
+    quote = ["Ἐν", "ἀρχῇ", "ἦν", "ὁ", "Λόγος", "καὶ", "ὁ", "Λόγος", "ἦν", "πρὸς", "τὸν", "Θεόν"]
+    assert settle_accents([["Ἀρ.", "τιμολογίου"], *[modern] * 6])[0] == ["Αρ.", "τιμολογίου"]
+    page = settle_accents([modern] * 9 + [quote] + [modern] * 9)
+    assert page[9] == quote and page[0] == modern
+    assert settle_accents([quote, ["Ἀρχή"]]) == [quote, ["Ἀρχή"]]

@@ -43,6 +43,7 @@ class Engine:
     id = "base"
     name = "Engine"
     multi_language = True
+    settled = False      # True when the last result already has every letter in the right alphabet
 
     def available(self) -> bool:
         return False
@@ -342,7 +343,8 @@ class NeuralEngine(Engine):
         import cv2
         from folio.core.ocr import neural
         self._langs = list(langs)
-        if not neural.supports(langs):
+        self.settled = neural.supports(langs)
+        if not self.settled:
             fb = self._fallback()
             if fb is None:
                 raise EngineError("No OCR engine for " + "+".join(langs) + ". Install Tesseract for this language.")
@@ -370,7 +372,7 @@ def make_engine(engine_id: str, exe: str | None = None, model: str = "auto") -> 
             eng = make_engine(eid, exe, model)
             if eng.available():
                 return eng
-        raise EngineError("No OCR engine available. Install Tesseract or download language models.")
+        raise EngineError("No OCR engine available. Reinstall Folio to restore its text recognition.")
     cls = ENGINES[engine_id]
     if cls is WindowsEngine:
         return cls()

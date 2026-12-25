@@ -5,7 +5,9 @@ positions of moved pages) so the UI can keep the user's selection.
 """
 from __future__ import annotations
 
+import errno
 import os
+import shutil
 from pathlib import Path
 
 import pymupdf as fitz
@@ -245,6 +247,13 @@ def replace_file(tmp: str, path: str) -> None:
             pass
         raise PermissionError(f"Cannot write {os.path.basename(path)} — it is open in another program "
                               f"or read-only. Close it or choose another name.") from e
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        near = path + ".folio-tmp"       # another drive: copy next to the target first, then swap
+        shutil.copyfile(tmp, near)
+        os.remove(tmp)
+        replace_file(near, path)
 
 
 def save_pdf(doc: fitz.Document, path: str, garbage: int = 3, encryption: dict | None = None) -> str:

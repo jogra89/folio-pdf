@@ -16,9 +16,11 @@ class Cancelled(Exception):
     pass
 
 
-def init_worker(queue) -> None:
+def init_worker(queue, ocr_threads: int = 0) -> None:
     global _queue
     _queue = queue
+    if ocr_threads:
+        os.environ["FOLIO_OCR_THREADS"] = str(ocr_threads)
     # Each worker is one of many parallel processes: keep native libraries single-threaded.
     os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     os.environ.setdefault("OMP_NUM_THREADS", "1")

@@ -1,6 +1,7 @@
 # PyInstaller spec: one folder "Folio" with Folio.exe (windowed app) and folio-cli.exe (console).
 # Build:  packaging\build.ps1   (runs make_assets.py first)
 import os
+import sys
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
@@ -17,7 +18,12 @@ for pkg in ("folio", "winrt", "pdf2docx", "pymupdf4llm", "pymupdf.layout", "docx
         pass
 hidden += ["onnxruntime", "winrt.windows.media.speechsynthesis", "PySide6.QtPrintSupport", "PySide6.QtNetwork", "PySide6.QtSvg"]
 
-datas = [(os.path.join(BUILD, "tessdata"), "tessdata"), (os.path.join(BUILD, "ocr_models"), "ocr_models")]
+sys.path.insert(0, ROOT)
+from folio.core.ocr import neural  # noqa: E402
+
+datas = [(os.path.join(BUILD, "tessdata"), "tessdata")]
+datas += [(os.path.join(BUILD, "ocr_models", name), "ocr_models")      # Greek + English OCR, nothing to download
+          for name in (neural.DET, neural.REC_GREEK, neural.REC_MULTI, "LICENSE.txt")]
 for pkg in ("qtawesome", "docx", "pptx", "pymupdf4llm", "pdf2docx"):
     datas += collect_data_files(pkg)
 datas += collect_data_files("pymupdf", subdir="layout")  # pymupdf-layout's ONNX models + configs

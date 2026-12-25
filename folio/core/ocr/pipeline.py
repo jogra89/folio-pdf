@@ -73,6 +73,24 @@ def choose_dpi(page: fitz.Page, setting) -> int:
     return 300
 
 
+def _recognize(engine, img: np.ndarray, langs: list[str], dpi: int) -> list:
+    lines = engine.recognize(img, langs, dpi)
+    if not engine.settled:
+        fix_lines(lines)  # µ -> μ, Latin H -> Greek Η inside Greek words, etc.
+    return lines
+
+
+def uses_folio_ai(options: dict) -> bool:
+    """Will these options be read by Folio AI (few workers, several threads each)?"""
+    from folio.core.ocr import neural
+    if options.get("engine", "auto") not in ("auto", "folio") or not neural.supports(options.get("langs") or ["eng"]):
+        return False
+    try:
+        return make_engine(options.get("engine", "auto")).id == "folio"
+    except EngineError:
+        return False
+
+
 def _keep(word) -> bool:
     if not word.text.strip():
         return False
@@ -103,8 +121,10 @@ def _ocr_page(doc: fitz.Document, pno: int, o: dict) -> dict:
         engine = make_engine(o["engine"], o.get("tesseract"), o.get("model", "auto"))
     except EngineError as e:
         return {"pno": pno, "status": "error", "error": str(e)}
-    if hasattr(engine, "_langs") and engine.id == "folio":
+    if engine.id == "folio":
+        from folio.core.ocr import neural
         engine._langs = list(o["langs"])
+        neural.use_threads(int(o.get("threads") or 0))
     dpi = choose_dpi(page, o["dpi"])
     orig_rot = page.rotation
     rotation = None
@@ -138,10 +158,9 @@ def _ocr_page(doc: fitz.Document, pno: int, o: dict) -> dict:
             work, m = pp.rotate(work, angle)
             inv = cv2.invertAffineTransform(m)
         try:
-            lines = engine.recognize(work, list(o["langs"]), dpi)
+            lines = _recognize(engine, work, list(o["langs"]), dpi)
         except EngineError as e:
             return {"pno": pno, "status": "error", "error": str(e)}
-        fix_lines(lines)  # µ -> μ, Latin H -> Greek Η inside Greek words, etc.
 
         to_unrot = fitz.Matrix(72 / dpi, 72 / dpi) * ~page.rotation_matrix
         to_pdf = to_unrot * ~page.transformation_matrix
@@ -245,8 +264,7 @@ def ocr_image(png: bytes, options: dict | None = None, progress: Callable | None
     engine = make_engine(o["engine"], o.get("tesseract"), o.get("model", "auto"))
     if o["clean"] and engine.id != "folio":
         gray = pp.normalize_background(gray)
-    lines = engine.recognize(gray, list(o["langs"]), int(o.get("dpi_value", 300)))
-    fix_lines(lines)
+    lines = _recognize(engine, gray, list(o["langs"]), int(o.get("dpi_value", 300)))
     return "\n".join(" ".join(w.text for w in ln.words) for ln in lines if ln.words)
 
 
@@ -268,8 +286,7 @@ def recognize_image(gray: np.ndarray, dpi: int, options: dict | None = None) -> 
     if angle:
         work, m = pp.rotate(work, angle)
         inv = cv2.invertAffineTransform(m)
-    lines = engine.recognize(work, list(o["langs"]), dpi)
-    fix_lines(lines)
+    lines = _recognize(engine, work, list(o["langs"]), dpi)
 
     def box(w) -> tuple:
         if inv is None:
@@ -285,19 +302,27 @@ def recognize_image(gray: np.ndarray, dpi: int, options: dict | None = None) -> 
     return out
 
 
-def _init_worker() -> None:
+def _init_worker(threads: int = 0) -> None:
     os.environ["OMP_THREAD_LIMIT"] = "1"
+    if threads:
+        os.environ["FOLIO_OCR_THREADS"] = str(threads)
 
 
 def ocr_document(input_path: str, output_path: str, options: dict | None = None, pages: list[int] | None = None,
                  workers: int | None = None, password: str | None = None,
                  progress: Callable | None = None) -> dict:
     """Standalone (CLI) OCR of a whole document using a process pool."""
-    from folio.util import cpu_workers
+    from folio.util import cpu_workers, plan_ocr
     doc = fitz.open(input_path)
     n = doc.page_count
     doc.close()
     pages = list(range(n)) if pages is None else pages
+    threads = 0
+    if uses_folio_ai({**DEFAULTS, **(options or {})}):
+        planned, threads = plan_ocr(len(pages))
+        if workers:
+            threads = max(1, planned * threads // workers)
+        workers = workers or planned
     workers = workers or cpu_workers(reserve=1, cap=61)
     results = []
     if workers <= 1 or len(pages) == 1:
@@ -306,7 +331,8 @@ def ocr_document(input_path: str, output_path: str, options: dict | None = None,
             if progress:
                 progress(k + 1, len(pages), f"Page {p + 1}")
     else:
-        with ProcessPoolExecutor(max_workers=min(workers, len(pages)), initializer=_init_worker) as ex:
+        with ProcessPoolExecutor(max_workers=min(workers, len(pages)), initializer=_init_worker,
+                                 initargs=(threads,)) as ex:
             futs = [ex.submit(ocr_page, input_path, p, options, password) for p in pages]
             for k, f in enumerate(as_completed(futs)):
                 results.append(f.result())

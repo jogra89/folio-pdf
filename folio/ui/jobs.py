@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
 from folio import jobs_worker
-from folio.util import cpu_workers
+from folio.util import cpu_workers, plan_ocr, real_cores
 
 
 class Job(QObject):
@@ -59,16 +59,34 @@ class JobManager(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(80)
         self._timer.timeout.connect(self._poll)
+        # the OCR pool keeps its models loaded between documents, but not for the rest of the day
+        self._ocr_idle = QTimer(self)
+        self._ocr_idle.setSingleShot(True)
+        self._ocr_idle.setInterval(60_000)
+        self._ocr_idle.timeout.connect(self._close_ocr_pool)
+        self._ocr_running = 0
+        self._ocr_workers = 1
 
     # ----------------------------------------------------------------- pools
     def pool(self, name: str = "general") -> ProcessPoolExecutor:
+        """general: 2 workers · heavy: one per processor · ocr: as many pages at once as memory allows."""
         p = self._pools.get(name)
         if p is None:
-            workers = 2 if name == "general" else cpu_workers(reserve=1, cap=61)
+            workers, threads = plan_ocr(61 if name == "ocr" else 1)
+            if name == "ocr":
+                self._ocr_workers = workers
+            else:
+                workers = 2 if name == "general" else cpu_workers(reserve=1, cap=61)
             p = ProcessPoolExecutor(max_workers=workers, mp_context=self._ctx,
-                                    initializer=jobs_worker.init_worker, initargs=(self._mpq,))
+                                    initializer=jobs_worker.init_worker, initargs=(self._mpq, threads))
             self._pools[name] = p
         return p
+
+    def ocr_threads(self, pages: int) -> int:
+        """Threads per page for a document: few pages share all cores, many pages one part each."""
+        if pages > 1:
+            self.pool("ocr")
+        return max(1, min(8, real_cores() // max(1, min(pages, self._ocr_workers))))
 
     def warm_up(self) -> None:
         """Start a worker in the background so the first real job begins instantly."""
@@ -90,6 +108,9 @@ class JobManager(QObject):
                 if attempt:
                     raise
         fut.add_done_callback(lambda f, j=jid, pl=pool: self._done.put((j, pl, f)))
+        if pool == "ocr":
+            self._ocr_running += 1
+            self._ocr_idle.stop()
         if not self._timer.isActive():
             self._timer.start()
         self.jobStarted.emit(job)
@@ -114,6 +135,10 @@ class JobManager(QObject):
                 jid, pool_name, fut = self._done.get_nowait()
             except queue.Empty:
                 break
+            if pool_name == "ocr":
+                self._ocr_running -= 1
+                if not self._ocr_running:
+                    self._ocr_idle.start()
             job = self._jobs.pop(jid, None)
             if job is None:
                 continue
@@ -144,7 +169,12 @@ class JobManager(QObject):
         if not self._jobs:
             self._timer.stop()
 
+    def _close_ocr_pool(self) -> None:
+        if not self._ocr_running and (p := self._pools.pop("ocr", None)) is not None:
+            p.shutdown(wait=False)
+
     def shutdown(self) -> None:
+        self._ocr_idle.stop()
         for job in list(self._jobs.values()):
             job.cancel()
         for p in self._pools.values():

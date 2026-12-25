@@ -23,7 +23,7 @@ def check(name: str, ok: bool, info: str = "") -> None:
 
 def main(app_dir: str) -> int:
     import pymupdf as fitz
-    from tests.ocr_samples import TEXT_EL, TEXT_EN, cer, image_pdf, make_source_page, render_gray
+    from tests.ocr_samples import TEXT_EL, TEXT_EN, TIMES, cer, image_pdf, make_source_page, render_gray
     from tests.samples import make_text_pdf
     app = Path(app_dir).resolve()  # long path (process paths are reported in long form)
     cli, gui = app / "folio-cli.exe", app / "Folio.exe"
@@ -33,6 +33,9 @@ def main(app_dir: str) -> int:
     env = {k: v for k, v in os.environ.items() if k.upper() not in ("PATH", "PYTHONPATH", "TESSDATA_PREFIX")}
     env["PATH"] = r"C:\Windows\System32;C:\Windows"
     env["APPDATA"] = str(work / "appdata")  # fresh per-user data folder (no downloaded models)
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):   # no internet: a download would fail
+        env[k] = "http://127.0.0.1:9"
+    env.pop("FOLIO_OCR_MODELS", None)
 
     def run(*args, timeout=600):
         t0 = time.perf_counter()
@@ -55,6 +58,18 @@ def main(app_dir: str) -> int:
     err = cer(TEXT_EL, text) if text else 1.0
     check("Folio AI OCR with bundled models (parallel workers)", r.returncode == 0 and err < 0.03,
           f"{dt:.1f}s, Greek CER {err * 100:.2f}% {r.stderr.strip()[-200:]}")
+    # no language chosen, polytonic Greek and an e-mail address, everything from the installed files
+    poly = ("Ἐν ἀρχῇ ἦν ὁ Λόγος, καὶ ὁ Λόγος ἦν πρὸς τὸν Θεόν, καὶ Θεὸς ἦν ὁ Λόγος. Τῇ αὐτῇ ἡμέρᾳ ἡ Ἑλλὰς "
+            "ἑορτάζει.")
+    src = fitz.open()
+    make_source_page(src, poly, TIMES, 14)
+    make_source_page(src, "Στείλτε email στο info@example.gr, κωδικός B-2040 #15.")
+    scan = image_pdf([render_gray(src[0]), render_gray(src[1])], str(work / "scan2.pdf"))
+    r, dt = run("ocr", scan, "-o", work / "ocr2.pdf")
+    texts = [p.get_text() for p in fitz.open(work / "ocr2.pdf")] if (work / "ocr2.pdf").exists() else ["", ""]
+    check("OCR without internet or settings: polytonic Greek, codes, addresses",
+          r.returncode == 0 and cer(poly, texts[0]) < 0.03 and "info@example.gr" in texts[1] and "#15" in texts[1],
+          f"{dt:.1f}s {texts[1].strip()[:80]!r} {r.stderr.strip()[-200:]}")
     r, dt = run("convert", sample, "-o", work / "out.docx", "--pages", "1-2")
     check("export to Word", r.returncode == 0 and (work / "out.docx").exists(), f"{dt:.1f}s {r.stderr.strip()[-200:]}")
     r, dt = run("convert", sample, "-o", work / "out.md", "--pages", "1")

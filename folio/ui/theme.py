@@ -68,7 +68,21 @@ def apply_theme(app: QApplication, mode: str = "system") -> str:
     return effective
 
 
+def _image(name: str, color: str) -> str:
+    """An icon as a picture file: style sheets can only show pictures from files."""
+    from folio.util import app_data_dir
+    path = app_data_dir() / "theme" / f"{name}-{color.lstrip('#')}.png"
+    try:
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            icons.icon(name, color).pixmap(48, 48).save(str(path), "PNG")
+    except OSError:
+        return "none"
+    return f'url("{path.as_posix()}")'
+
+
 def _stylesheet(c: dict) -> str:
+    box = "#7d828c" if c is DARK else "#8b909a"      # an empty tick box must be easy to see
     return f"""
 QMainWindow, QDialog {{ background: {c['window']}; }}
 QToolTip {{ background: {c['tooltip']}; color: #f5f6f8; border: none; padding: 5px 8px; border-radius: 6px; }}
@@ -115,7 +129,22 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit, QDate
     background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 7px; padding: 4px 7px;
     color: {c['text']}; selection-background-color: {c['accent']}; selection-color: {c['accent_text']}; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {c['accent']}; }}
-QComboBox::drop-down {{ border: none; width: 20px; }}
+QComboBox::drop-down {{ border: none; width: 24px; }}
+QComboBox::down-arrow {{ image: {_image("chevron-down", c['icon'])}; width: 16px; height: 16px; }}
+QComboBox::down-arrow:disabled {{ image: {_image("chevron-down", c['icon_disabled'])}; }}
+QCheckBox::indicator, QGroupBox::indicator, QListView::indicator, QTreeView::indicator, QTableView::indicator {{
+    width: 14px; height: 14px; border: 1px solid {box}; border-radius: 4px; background: {c['panel']}; }}
+QCheckBox::indicator:hover, QListView::indicator:hover, QTreeView::indicator:hover {{ border-color: {c['accent']}; }}
+QCheckBox::indicator:checked, QGroupBox::indicator:checked, QListView::indicator:checked, QTreeView::indicator:checked,
+QTableView::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; image: {_image("check-bold", c['accent_text'])}; }}
+QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {box}; border-radius: 8px; background: {c['panel']}; }}
+QRadioButton::indicator:hover {{ border-color: {c['accent']}; }}
+QRadioButton::indicator:checked {{ border-color: {c['accent']};
+    background: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5,
+                                stop: 0 {c['accent']}, stop: 0.55 {c['accent']}, stop: 0.65 {c['panel']}, stop: 1 {c['panel']}); }}
+QRadioButton::indicator:disabled {{ border-color: {c['border']}; background: {c['alt']}; }}
+QCheckBox::indicator:disabled {{ border-color: {c['border']}; background: {c['alt']}; }}
+QCheckBox::indicator:checked:disabled {{ background: {c['icon_disabled']}; border-color: {c['icon_disabled']}; }}
 QComboBox QAbstractItemView {{ background: {c['panel']}; border: 1px solid {c['border']}; selection-background-color: {c['accent_soft']}; selection-color: {c['text']}; outline: none; }}
 QTabWidget::pane {{ border: none; }}
 QTabBar {{ background: {c['window']}; }}

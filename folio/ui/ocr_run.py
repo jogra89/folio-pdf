@@ -1,4 +1,4 @@
-"""Runs OCR for one document: one job per page on the multi-core pool, then assembly."""
+"""Runs OCR for one document: one job per page on a multi-core pool, then assembly."""
 from __future__ import annotations
 
 import time
@@ -32,8 +32,13 @@ class OcrRun(QObject):
         if not self.pages:
             self._assemble()
             return
+        from folio.core.ocr.pipeline import uses_folio_ai
+        pool = "heavy"
+        if uses_folio_ai(self.options):      # one page: all cores work on it; more: several pages side by side
+            pool = "ocr" if len(self.pages) > 1 else "general"
+            self.options["threads"] = self.jobs.ocr_threads(len(self.pages))
         for p in self.pages:
-            job = self.jobs.submit("folio.core.ocr.pipeline:ocr_page", f"OCR page {p + 1}", pool="heavy",
+            job = self.jobs.submit("folio.core.ocr.pipeline:ocr_page", f"OCR page {p + 1}", pool=pool,
                                    path=self.input_path, pno=p, options=self.options, password=self.password)
             self._pending[job.id] = job
             job.finished.connect(lambda res, j=job: self._page_done(j, res))

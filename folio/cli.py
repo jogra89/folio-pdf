@@ -364,7 +364,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="skip pages with text / redo old OCR / OCR all pages")
     s.add_argument("--dpi", default="auto")
     s.add_argument("--pages", help='e.g. "1-10"')
-    s.add_argument("--jobs", type=int, help="parallel worker processes (default: cores - 1)")
+    s.add_argument("--jobs", type=int, help="pages read at the same time (default: chosen from cores and free memory)")
     s.add_argument("--no-deskew", action="store_true")
     s.add_argument("--no-rotate", action="store_true")
     s.add_argument("--no-clean", action="store_true")

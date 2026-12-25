@@ -3,7 +3,7 @@
 **A fast PDF reader & editor for Windows** — built from scratch to cover the everyday features of
 Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / split / convert**.
 
-> Status: **v1.2.1 — Greek interface, certificate signatures, scan, share, read aloud, batch.** Viewer, organize/merge/split, OCR, convert/compress, comments,
+> Status: **v1.3.0 — the best Greek and English OCR built in, nothing to download.** Viewer, organize/merge/split, OCR, convert/compress, comments,
 > forms, Fill & Sign, edit, protect & redact, compare, measure. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Install (Windows 10 / 11, 64-bit)
@@ -15,9 +15,9 @@ Acrobat Pro, with three priorities: **speed**, **excellent OCR**, and **merge / 
    *Settings → Apps → Default apps*; the last setup page can open that page for you), and the
    `folio-cli` command-line tool on your PATH.
 
-Everything needed is included: the app, English and Greek OCR models (best quality), Windows OCR
-support. Optional extras that Folio uses when present: [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki)
-(more OCR languages), Microsoft Office or LibreOffice (Office → PDF), Ghostscript (PDF/A, stronger
+Everything needed is included: the app and the best Greek (modern and polytonic) and English OCR models.
+OCR works offline right after installation; there is nothing to download. Optional extras that Folio uses when present: [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki)
+(OCR for other alphabets), Microsoft Office or LibreOffice (Office → PDF), Ghostscript (PDF/A, stronger
 compression). Uninstall from *Settings → Apps*.
 
 ## Why it's fast
@@ -64,13 +64,22 @@ Measured on the development machine (1,500-page text PDF):
 - Compress with presets (screen / balanced / print / lossless), optional Ghostscript pass, never bigger.
 
 **OCR — Recognize Text (v0.3)**
-- **Folio AI** (default): neural text detection + Greek and Latin readers that check each other; offline.
+- **Folio AI** (default, built in): finds the text with PP-OCRv6, reads it with
+  [Greek OCR v0.11](https://huggingface.co/fffoivos/greek-ocr) (modern and polytonic Greek, English, mixed text)
+  and lets PP-OCRv6 check Latin words, codes and symbols. Offline, on the processor, 1 to 2 GB of memory per page.
   Also Tesseract (other alphabets), built-in Tesseract, Windows OCR (fastest).
 - Clean-up before recognition: background/shadow removal, denoise, deskew, orientation fix.
 - Invisible, exactly placed text layer (any script) → scans become searchable and selectable.
-- All CPU cores in parallel; skips pages that already have text; batch OCR; copy text from an area.
-- Measured character error rate on degraded English + Greek scans: **0.0–0.4 %**
-  (`python tests/ocr_eval.py`):
+- Several pages at once, as many as the cores and free memory allow; skips pages that already have text; batch OCR; copy text from an area.
+- Wrong characters, Folio AI (`python tests/ocr_bench.py neural`, 7 kinds of documents, Greek, English and mixed):
+
+| | clean | noisy | 150 dpi | heavy JPEG | blurred | shadow | skewed | phone photo | real scans* |
+|---|---|---|---|---|---|---|---|---|---|
+| v1.3.0 | 0.00 % | 0.01 % | 0.00 % | 0.01 % | 0.04 % | 0.00 % | 0.01 % | 0.00 % | **0.55 %** |
+| v1.2.1 | 0.10 % | 0.33 % | 0.12 % | 0.51 % | 0.18 % | 0.12 % | 0.11 % | 0.35 % | 9.47 % |
+
+  \* 582 lines of scanned Greek print (gazettes, books, polytonic) from the test set published with the Greek model.
+- The other engines on a simpler test (`python tests/ocr_eval.py`):
 
 | Engine | clean | noisy | skewed | shaded | 150 dpi | upside-down |
 |---|---|---|---|---|---|---|
@@ -129,7 +138,7 @@ python -m folio split book.pdf --bookmarks 1 -o chapters
 python -m folio split scans.pdf --blank            # split a scan batch at blank separator sheets
 python -m folio rotate doc.pdf 90 --pages 2-4
 python -m folio extract doc.pdf --pages 5-9 -o part.pdf
-python -m folio ocr scan.pdf -o searchable.pdf -l ell+eng   # all cores in parallel
+python -m folio ocr scan.pdf -o searchable.pdf -l ell+eng
 python -m folio ocr --list-engines
 python -m folio convert report.pdf -o report.docx          # also .xlsx .pptx .png .txt .html .md .json
 python -m folio convert report.pdf -o archive.pdf --to pdfa
@@ -142,9 +151,10 @@ python -m folio number exhibits.pdf --bates-prefix ACME- --position bottom-right
 python -m folio compare v1.pdf v2.pdf --report changes.txt --marked compared
 ```
 
-> OCR engines: install [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) for the most
-> accurate results; without it Folio uses Windows OCR or the built-in Tesseract with downloaded
-> language files (Recognize Text dialog → *Download best models*).
+> OCR from source: Folio AI looks for its three models in `packaging\build\ocr_models`. `packaging\make_assets.py`
+> fetches PP-OCRv6; the Greek model is made once from the published weights with `packaging\convert_greek_ocr.py`
+> (its first lines say how). The installer contains all of them. Credits and licence:
+> [OCR-MODELS-LICENSE.txt](packaging/OCR-MODELS-LICENSE.txt).
 
 ## Building the installer
 

@@ -46,7 +46,19 @@ FROM_BCP47.update({"zh": "chi_sim", "sr": "srp_latn", "nb": "nor", "no": "nor"})
 HIDDEN = {"osd", "equ"}
 
 
-def display_name(code: str) -> str:
+# names shown when the interface is in Greek (the languages offered first)
+NAMES_EL = {"eng": "Αγγλικά", "ell": "Ελληνικά", "grc": "Αρχαία ελληνικά", "deu": "Γερμανικά", "fra": "Γαλλικά",
+            "spa": "Ισπανικά", "ita": "Ιταλικά", "por": "Πορτογαλικά", "nld": "Ολλανδικά", "rus": "Ρωσικά",
+            "tur": "Τουρκικά", "pol": "Πολωνικά", "ara": "Αραβικά", "chi_sim": "Κινεζικά (απλοποιημένα)",
+            "chi_tra": "Κινεζικά (παραδοσιακά)", "jpn": "Ιαπωνικά", "bul": "Βουλγαρικά", "ron": "Ρουμανικά",
+            "sqi": "Αλβανικά", "srp": "Σερβικά", "mkd": "Σλαβομακεδονικά", "ukr": "Ουκρανικά", "lat": "Λατινικά",
+            "swe": "Σουηδικά", "dan": "Δανικά", "nor": "Νορβηγικά", "fin": "Φινλανδικά", "ces": "Τσεχικά",
+            "hun": "Ουγγρικά", "heb": "Εβραϊκά"}
+
+
+def display_name(code: str, interface: str = "en") -> str:
+    if interface == "el" and code in NAMES_EL:
+        return NAMES_EL[code]
     if code.startswith("script/"):
         return f"{code.split('/', 1)[1]} script (any language)"
     return NAMES.get(code, code)
@@ -87,5 +99,7 @@ def default_languages(available: list[str]) -> list[str]:
         code = FROM_BCP47.get(tag.split("-")[0].lower())
         if code and code not in want and len(want) < 3:
             want.insert(0, code)
+    if want == ["eng"]:
+        want.insert(0, "ell")      # Greek and English are built in: both work from the first page
     picked = [c for c in want if c in available]
     return picked or available[:1]

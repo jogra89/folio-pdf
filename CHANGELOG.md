@@ -2,6 +2,28 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v1.3.0 — The best Greek and English OCR, built in
+
+- **New Greek reader** inside Folio AI: Greek OCR v0.11, trained on real scans, for modern **and polytonic** Greek,
+  English and mixed text. It reads whole lines; PP-OCRv6 checks the words where it can help (Latin words, codes,
+  e-mail addresses, symbols). Wrong characters on 582 real scanned Greek lines (government gazettes, books,
+  polytonic prints): **9.5 % before, 0.55 % now**. On the 56-page benchmark: 0.23 % before, 0.01 % now
+  (`python tests/ocr_bench.py neural`).
+- **Nothing to download**: all models are part of the installer and OCR works offline from the first start. The
+  "download models" button and choices are gone from the OCR window. Greek and English are both switched on from the
+  start (plus the languages set up in Windows).
+- **One click**: "Recognize text" in the bar above a scanned document starts at once; "Options…" opens the window.
+- **Safe for normal PCs**: before, long scans started one worker per processor thread, each needing 2.6 GB of memory
+  or more. Now Folio plans the pages read side by side by cores and free memory (1 to 2 GB each), and gives the
+  memory back a minute after the last page.
+- **Selecting text on scans is more exact**: word boxes now end where the printed word ends (98 % of the words sit
+  exactly in place, before 85 %).
+- **Batch OCR works for files on any drive** (before, it failed when the PDFs were not on the drive of the Windows
+  temp folder).
+- Tiny print and large sheets (A3) are searched at a higher resolution automatically.
+- **Clearer windows**: the OCR windows fit on small laptop screens, empty tick boxes are easy to see, drop-down
+  lists show their arrow, and the remaining English texts of the OCR feature are translated in the Greek interface.
+
 ## v1.2.1 — Second pass: fixes
 
 - **Redaction marks are safe**: editing a line or paragraph (or removing an OCR layer) no longer applies marks

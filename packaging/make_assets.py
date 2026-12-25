@@ -1,5 +1,5 @@
 """Build-time assets: the .ico (from the QPainter-drawn app icon), the Windows version resource,
-the installer wizard images, and the bundled OCR models (English + Greek, tessdata_best)."""
+the installer wizard images, and the bundled OCR models (Folio AI, and Tesseract's English + Greek)."""
 from __future__ import annotations
 
 import io
@@ -102,14 +102,18 @@ def fetch_tessdata() -> Path:
 
 
 def fetch_ocr_models() -> Path:
-    """Folio AI's neural OCR models into build/ocr_models."""
+    """Folio AI's models into build/ocr_models (folio.spec bundles exactly these, whatever else is there)."""
     from folio.core.ocr import neural
     dest = BUILD / "ocr_models"
     dest.mkdir(parents=True, exist_ok=True)
+    if neural.model_path(neural.REC_GREEK) is None:
+        raise SystemExit(f"{neural.REC_GREEK} is missing: make it with packaging/convert_greek_ocr.py "
+                         f"and put it into {dest}")
     neural.download()
-    for name in neural.URLS:
+    for name in (neural.DET, neural.REC_GREEK, neural.REC_MULTI):
         if not (dest / name).exists():
             shutil.copy2(neural.model_path(name), dest / name)
+    shutil.copy2(HERE / "OCR-MODELS-LICENSE.txt", dest / "LICENSE.txt")
     return dest
 
 

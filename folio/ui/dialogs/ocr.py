@@ -3,37 +3,55 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QFileDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
 from folio.core.ocr import tessdata
 from folio.core.ocr.engines import make_engine
-from folio.core.ocr.languages import default_languages, display_name
-from folio.ui import icons
+from folio.core.ocr.languages import default_languages
+from folio.core.ocr.languages import display_name as _english_name
+from folio.ui import i18n, icons
 from folio.ui.dialogs.pages import PageRangeEdit
 
 COMMON = ["eng", "ell", "deu", "fra", "spa", "ita", "por", "nld", "rus", "tur", "pol", "ara", "chi_sim", "jpn"]
 ENGINE_LABELS = {
     "auto": "Automatic (most accurate available)",
-    "folio": "Folio AI — most accurate",
+    "folio": "Folio AI — most accurate, Greek and English built in",
     "tesseract": "Tesseract",
     "mupdf": "Built-in Tesseract — no installation needed",
     "windows": "Windows OCR — fastest",
 }
 
 
+ENGINE_NOTES = {
+    "folio": "Greek (modern and polytonic) and English are built in. Everything is read on this PC: "
+             "nothing to download, no internet needed.",
+    "tesseract": "Uses the languages installed with Tesseract.",
+    "mupdf": "Uses the language files that come with Folio.",
+    "windows": "Uses the languages installed in Windows.",
+}
+
+
+def display_name(code: str) -> str:
+    return _english_name(code, i18n.language())
+
+
 class OcrOptions(QWidget):
-    """Languages, engine, models, page handling, clean-up and resolution."""
-    downloadRequested = Signal(list)
+    """Languages, engine, page handling, clean-up and resolution."""
 
     def __init__(self, settings, show_mode: bool = True, parent=None):
         super().__init__(parent)
         self.settings = settings
         self._engines = {}
-        lay = QVBoxLayout(self)
+        # languages left, engine and options right: fits the screen of a small laptop
+        lay = QGridLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setHorizontalSpacing(12)
+        lay.setColumnStretch(0, 2)
+        lay.setColumnStretch(1, 3)
+        lay.setRowStretch(1, 1)
 
         eng_box = QGroupBox("Engine")
         eg = QGridLayout(eng_box)
@@ -46,21 +64,15 @@ class OcrOptions(QWidget):
             if ok:
                 self.engine.addItem(ENGINE_LABELS[eid], eid)
         eg.addWidget(QLabel("Engine:"), 0, 0)
-        eg.addWidget(self.engine, 0, 1, 1, 2)
-        self.model = QComboBox()
-        self.model.addItem("Best available (uses downloaded best models when present)", "auto")
-        self.model.addItem("Installed models", "system")
-        self.model.addItem("Best accuracy models (download once)", "best")
-        eg.addWidget(QLabel("Models:"), 1, 0)
-        eg.addWidget(self.model, 1, 1)
-        self.download = QPushButton(icons.icon("download-outline"), "Download best models")
-        self.download.clicked.connect(lambda: self.downloadRequested.emit(self.languages()))
-        eg.addWidget(self.download, 1, 2)
-        self.model_status = QLabel("")
-        self.model_status.setProperty("dim", True)
-        self.model_status.setWordWrap(True)
-        eg.addWidget(self.model_status, 2, 1, 1, 2)
-        lay.addWidget(eng_box)
+        eg.addWidget(self.engine, 0, 1)
+        eg.setColumnStretch(1, 1)
+        self.engine_note = QLabel("")
+        self.engine_note.setProperty("dim", True)
+        self.engine_note.setWordWrap(True)
+        self.engine_note.setAlignment(Qt.AlignTop)
+        self.engine_note.setMinimumHeight(3 * self.fontMetrics().lineSpacing() + 4)
+        eg.addWidget(self.engine_note, 1, 1)
+        lay.addWidget(eng_box, 0, 1)
 
         lang_box = QGroupBox("Document languages")
         ll = QVBoxLayout(lang_box)
@@ -69,13 +81,19 @@ class OcrOptions(QWidget):
         self.filter.textChanged.connect(self._filter)
         ll.addWidget(self.filter)
         self.lang_list = QListWidget()
-        self.lang_list.setMinimumHeight(150)
+        self.lang_list.setMinimumHeight(120)
+        self.lang_list.setMinimumWidth(230)
+        self.lang_list.setSpacing(2)
+        self.lang_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.lang_list.itemChanged.connect(lambda _it: self._update_status())
         ll.addWidget(self.lang_list)
         self.lang_summary = QLabel("")
         self.lang_summary.setProperty("dim", True)
+        self.lang_summary.setWordWrap(True)
+        self.lang_summary.setMinimumHeight(2 * self.fontMetrics().lineSpacing() + 4)
+        self.lang_summary.setAlignment(Qt.AlignTop)
         ll.addWidget(self.lang_summary)
-        lay.addWidget(lang_box)
+        lay.addWidget(lang_box, 0, 0, 2, 1)
 
         opt_box = QGroupBox("Options")
         og = QGridLayout(opt_box)
@@ -104,11 +122,10 @@ class OcrOptions(QWidget):
                            ("300 dpi", 300), ("400 dpi (small text)", 400), ("600 dpi (tiny text)", 600)):
             self.dpi.addItem(label, val)
         og.addWidget(self.dpi, row, 1, 1, 2)
-        lay.addWidget(opt_box)
+        lay.addWidget(opt_box, 1, 1, Qt.AlignTop)
 
         self._load_settings()
         self.engine.currentIndexChanged.connect(self._engine_changed)
-        self.model.currentIndexChanged.connect(lambda _i: self._update_status())
         self._engine_changed()
 
     # ------------------------------------------------------------- settings
@@ -116,7 +133,6 @@ class OcrOptions(QWidget):
         s = self.settings
         i = self.engine.findData(s.get("ocr/engine", "auto"))
         self.engine.setCurrentIndex(max(0, i))
-        self.model.setCurrentIndex(max(0, self.model.findData(s.get("ocr/model", "auto"))))
         if self.mode:
             self.mode.get(s.get("ocr/mode", "skip"), self.mode["skip"]).setChecked(True)
         self.autorotate.setChecked(s.get("ocr/autorotate", True))
@@ -135,7 +151,6 @@ class OcrOptions(QWidget):
         s = self.settings
         o = self.options()
         s.set("ocr/engine", o["engine"])
-        s.set("ocr/model", o["model"])
         s.set("ocr/mode", o["mode"])
         s.set("ocr/autorotate", o["autorotate"])
         s.set("ocr/deskew", o["deskew"])
@@ -158,9 +173,7 @@ class OcrOptions(QWidget):
 
     def _engine_changed(self) -> None:
         eng = self._engine()
-        uses_models = eng is not None and eng.id in ("tesseract", "mupdf")
-        self.model.setEnabled(uses_models)
-        self.download.setEnabled(uses_models)
+        self.engine_note.setText(ENGINE_NOTES.get(eng.id, "") if eng is not None else "")
         self.refresh_languages()
 
     def refresh_languages(self) -> None:
@@ -209,21 +222,10 @@ class OcrOptions(QWidget):
         if eng is not None and eng.id == "windows" and len(langs) > 1:
             note = "  ·  Windows OCR reads one language per page (it picks the best match)"
         self.lang_summary.setText(f"Selected: {names}{note}")
-        best = tessdata.model_dir("best")
-        missing = [c for c in langs if not (best / f"{c}.traineddata").exists()]
-        if eng is None or eng.id in ("windows", "folio"):
-            self.model_status.setText("")
-        elif not missing:
-            self.model_status.setText("Best-accuracy models are installed for the selected languages.")
-        else:
-            self.model_status.setText("Best-accuracy models not downloaded for: "
-                                      + ", ".join(display_name(c) for c in missing)
-                                      + " (installed models are used meanwhile).")
-        self.download.setEnabled(bool(missing) and eng is not None and eng.id in ("tesseract", "mupdf"))
 
     def options(self) -> dict:
         mode = next((k for k, rb in self.mode.items() if rb.isChecked()), "skip") if self.mode else "skip"
-        return {"engine": self.engine_id(), "model": self.model.currentData() or "auto", "langs": self.languages(),
+        return {"engine": self.engine_id(), "model": "auto", "langs": self.languages(),
                 "mode": mode, "autorotate": self.autorotate.isChecked(), "deskew": self.deskew.isChecked(),
                 "clean": self.clean.isChecked(), "dpi": self.dpi.currentData()}
 
@@ -233,13 +235,17 @@ class OcrDialog(QDialog):
                  parent=None):
         super().__init__(parent)
         self.setWindowTitle("Recognize text (OCR)")
-        self.resize(620, 760)
+        self.resize(860, 0)
         lay = QVBoxLayout(self)
         intro = QLabel("Adds an invisible, searchable text layer behind scanned pages. "
                        "The pages look exactly the same; you can then select, search and copy their text.")
         intro.setWordWrap(True)
         intro.setProperty("dim", True)
+        intro.setMinimumHeight(2 * self.fontMetrics().lineSpacing() + 4)
         lay.addWidget(intro)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        lay.addLayout(top)
         pages_box = QGroupBox("Pages")
         pl = QVBoxLayout(pages_box)
         self.rb_all = QRadioButton(f"All {page_count} pages" + (f"  ({scanned_pages} look scanned)"
@@ -253,7 +259,7 @@ class OcrDialog(QDialog):
         row.addWidget(self.rb_range)
         row.addWidget(self.range, 1)
         pl.addLayout(row)
-        lay.addWidget(pages_box)
+        top.addWidget(pages_box, 1)
         self.opts = OcrOptions(settings)
         lay.addWidget(self.opts, 1)
         out_box = QGroupBox("Result")
@@ -263,7 +269,8 @@ class OcrDialog(QDialog):
         self.rb_inplace.setChecked(True)
         ol.addWidget(self.rb_inplace)
         ol.addWidget(self.rb_newfile)
-        lay.addWidget(out_box)
+        ol.addStretch(1)
+        top.addWidget(out_box, 1)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         ok = bb.button(QDialogButtonBox.Ok)
         ok.setText("Recognize text")
@@ -291,13 +298,16 @@ class BatchOcrDialog(QDialog):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("Recognize text in multiple files")
-        self.resize(680, 820)
+        self.resize(940, 0)
         lay = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        lay.addLayout(top)
         files_box = QGroupBox("Files")
         fl = QVBoxLayout(files_box)
         self.files = QListWidget()
         self.files.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.files.setMinimumHeight(140)
+        self.files.setMinimumHeight(110)
         fl.addWidget(self.files)
         row = QHBoxLayout()
         for text, icon, slot in (("Add files…", "file-plus-outline", self._add_files),
@@ -308,7 +318,7 @@ class BatchOcrDialog(QDialog):
             row.addWidget(b)
         row.addStretch(1)
         fl.addLayout(row)
-        lay.addWidget(files_box)
+        top.addWidget(files_box, 1)
         self.opts = OcrOptions(settings)
         lay.addWidget(self.opts, 1)
         out_box = QGroupBox("Save results")
@@ -325,7 +335,8 @@ class BatchOcrDialog(QDialog):
         og.addWidget(self.rb_folder, 2, 0)
         og.addWidget(self.folder, 2, 1)
         og.addWidget(browse, 2, 2)
-        lay.addWidget(out_box)
+        og.setRowStretch(3, 1)
+        top.addWidget(out_box, 1)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("Recognize text")
         bb.button(QDialogButtonBox.Ok).setProperty("accent", True)

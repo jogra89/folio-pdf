@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
-from folio.ui.jobs import run_with_progress
+from folio.core.pages import replace_file
 from folio.ui.ocr_run import OcrRun
 from folio.ui.tools import TOOLS, _RubberBandTool
 from folio.util import reveal_in_file_manager, unique_path
@@ -88,7 +88,7 @@ def _saved_options(win) -> dict:
             langs = default_languages(make_engine("auto").languages())
         except Exception:
             langs = ["eng"]
-    return {"engine": s.get("ocr/engine", "auto"), "model": s.get("ocr/model", "auto"), "langs": langs,
+    return {"engine": s.get("ocr/engine", "auto"), "model": "auto", "langs": langs,
             "clean": s.get("ocr/clean", True)}
 
 
@@ -116,7 +116,8 @@ def _check_scanned(win, tab) -> None:
         return
     if n and all(k == "image" for k in kinds):
         tab.show_banner("This document looks scanned — its text can't be searched or selected yet.",
-                        [("Recognize text", lambda: open_ocr(win, tab)), ("Not now", tab.hide_banner)])
+                        [("Recognize text", lambda: quick_ocr(win, tab)), ("Options…", lambda: open_ocr(win, tab)),
+                         ("Not now", tab.hide_banner)])
 
 
 def _progress_dialog(win, title: str, run) -> QProgressDialog:
@@ -148,12 +149,21 @@ def open_ocr(win, tab=None) -> None:
     if pd.page_count <= 400:
         scanned = sum(1 for i in range(pd.page_count) if classify(pd.doc[i])[0] == "image")
     dlg = OcrDialog(win.settings, pd.page_count, tab.view.current_page, tab.selected_pages(), scanned, win)
-    dlg.opts.downloadRequested.connect(lambda langs: download_models(win, langs, dlg.opts))
     if not dlg.exec():
         return
-    opts = dlg.opts.options()
-    pages = dlg.pages() or list(range(pd.page_count))
-    new_file = dlg.rb_newfile.isChecked()
+    _recognize(win, tab, dlg.pages() or list(range(pd.page_count)), dlg.opts.options(), dlg.rb_newfile.isChecked())
+
+
+def quick_ocr(win, tab) -> None:
+    """One click: the whole document with the saved (or built-in Greek + English) settings."""
+    s = win.settings
+    opts = {**_saved_options(win), "mode": "skip", "autorotate": s.get("ocr/autorotate", True),
+            "deskew": s.get("ocr/deskew", True), "dpi": s.get("ocr/dpi", "auto")}
+    _recognize(win, tab, list(range(tab.pdfdoc.page_count)), opts)
+
+
+def _recognize(win, tab, pages: list[int], opts: dict, new_file: bool = False) -> None:
+    pd = tab.pdfdoc
     if new_file:
         stem = Path(pd.path or pd.display_name).stem
         folder = os.path.dirname(pd.path) if pd.path else win.settings.get("last_dir", os.path.expanduser("~"))
@@ -208,6 +218,7 @@ def _report(win, s: dict) -> None:
         msg = "No pages needed OCR — they already contain text." if s.get("skipped") else "Nothing was recognised."
         QMessageBox.information(win, "Recognize text", msg)
         return
+    from folio.ui.i18n import tr
     parts = [f"Recognized text on {s['pages']} page{'s' if s['pages'] != 1 else ''}",
              f"{s['words']:,} words".replace(",", ".")]
     if s.get("conf") is not None:
@@ -217,21 +228,9 @@ def _report(win, s: dict) -> None:
     if s.get("skipped"):
         parts.append(f"{s['skipped']} page(s) already had text")
     parts.append(f"{s.get('seconds', 0):.1f} s")
-    win.show_message(" · ".join(parts), 12000)
+    win.show_message(" · ".join(map(tr, parts)), 12000)
     if s.get("errors"):
         QMessageBox.warning(win, "Some pages failed", "\n".join(s["errors"][:12]))
-
-
-def download_models(win, langs: list[str], opts_widget=None) -> None:
-    if not langs:
-        return
-
-    def done(res: dict) -> None:
-        if opts_widget is not None:
-            opts_widget.refresh_languages()
-        win.show_message(f"Downloaded {len(res.get('downloaded', []))} OCR model(s)")
-    run_with_progress(win, win.jobs, "folio.core.ocr.tessdata:download", "Downloading OCR models",
-                      on_success=done, codes=langs, kind="best")
 
 
 def remove_ocr(win) -> None:
@@ -259,7 +258,6 @@ def open_batch(win, initial: list[str] | None = None) -> None:
     dlg = BatchOcrDialog(win.settings, win)
     if initial:
         dlg.add_paths(initial)
-    dlg.opts.downloadRequested.connect(lambda langs: download_models(win, langs, dlg.opts))
     if not dlg.exec():
         return
     BatchRunner(win, dlg.jobs(), dlg.opts.options()).start()
@@ -313,11 +311,8 @@ class BatchRunner:
 
         def finished(summary):
             try:
-                if os.path.normcase(os.path.abspath(dst)) == os.path.normcase(os.path.abspath(src)):
-                    os.replace(tmp, dst)
-                else:
-                    os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
-                    os.replace(tmp, dst)
+                os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
+                replace_file(tmp, dst)
                 self.ok.append((dst, summary))
                 tab = self.win._find_tab(dst)
                 if tab is not None and not tab.pdfdoc.modified:

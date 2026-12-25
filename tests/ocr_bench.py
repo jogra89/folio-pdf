@@ -244,8 +244,14 @@ def build(conditions=None, docs=None) -> list[Item]:
 
 
 # ------------------------------------------------------------------ scoring
+_SAME_SIGN = str.maketrans({"\u00ad": "-", "\u2010": "-", "\u2011": "-", "\u2212": "-", "\u0387": "\u00b7",
+                            "\u2219": "\u00b7", "\ua78f": "\u00b7", "\u037e": ";", "\ufd3e": "(",
+                            "\ufd3f": ")"})
+
+
 def norm(s: str) -> str:
-    s = unicodedata.normalize("NFC", s).replace("\u00a0", " ")
+    # PDF text extraction returns the fonts' hyphens as soft hyphens etc.: the same printed sign
+    s = unicodedata.normalize("NFC", s).replace("\u00a0", " ").translate(_SAME_SIGN)
     return re.sub(r"\s+", " ", s).strip()
 
 

@@ -191,6 +191,43 @@ def is_openable(path: str) -> bool:
     return Path(path).suffix.lower() in OPENABLE_EXTS
 
 
+def free_memory_gb() -> float | None:
+    """Physical memory that is free right now, in GB (None when unknown)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        *((n, ctypes.c_ulonglong) for n in ("ullTotalPhys", "ullAvailPhys", "ullTotalPageFile",
+                                                            "ullAvailPageFile", "ullTotalVirtual", "ullAvailVirtual",
+                                                            "ullAvailExtendedVirtual"))]
+        st = Status(dwLength=ctypes.sizeof(Status))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+            return st.ullAvailPhys / 2 ** 30
+        return None
+    try:
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2 ** 30
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+OCR_WORKER_GB = 2.0       # memory one OCR page worker needs, with room for large pages
+
+
+def real_cores() -> int:
+    n = os.cpu_count() or 4
+    return n // 2 if n > 4 else n      # hyper-threads do not help the OCR models
+
+
+def plan_ocr(pages: int, free_gb: float | None = None, cores: int | None = None) -> tuple[int, int]:
+    """(pages read at the same time, threads for each): as fast as this PC allows without filling its memory."""
+    cores = cores or real_cores()
+    free = free_memory_gb() if free_gb is None else free_gb
+    by_memory = int((free - 1.0) / OCR_WORKER_GB) if free else 2
+    workers = max(1, min(pages, 8, -(-cores // 3), by_memory))
+    return workers, max(1, min(8, cores // workers))
+
+
 def cpu_workers(reserve: int = 1, cap: int | None = None) -> int:
     n = max(1, (os.cpu_count() or 2) - reserve)
     return min(n, cap) if cap else n

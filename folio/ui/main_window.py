@@ -1054,6 +1054,7 @@ class MainWindow(QMainWindow):
             f"<h2>{APP_NAME} {__version__}</h2>"
             "<p>A fast PDF reader &amp; editor with excellent OCR, merge/split and conversion tools.</p>"
             f"<p>Rendering by MuPDF {fitz.VersionFitz} (PyMuPDF {fitz.VersionBind}), UI by Qt.</p>"
+            "<p>Text recognition: Greek OCR by fffoivos and PP-OCRv6 by PaddlePaddle (Apache License 2.0).</p>"
             "<p>Licensed under the GNU AGPL v3.</p>"))
 
     # ================================================================ window events
