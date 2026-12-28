@@ -18,6 +18,8 @@ A fast PDF reader & editor covering the everyday features of Acrobat Pro:
 - **Edit & protect**: edit text in place, images, links, crop; watermarks, headers/footers, page and
   Bates numbers; passwords & permissions (AES-256); redaction; remove hidden information.
 - **Compare & measure**: word-by-word comparison of two versions; distances and areas to scale.
+- **New in 1.3.1**: opens faster, fixes the stack of small blank windows, and shows a print preview in Folio
+  before sending a job to the printer.
 - **New in 1.3**: a new Greek reader with far fewer mistakes on real scans, polytonic Greek, one-click OCR that does
   not fill the memory, exact text selection on scans, batch OCR on any drive.
 - **New in 1.1 and 1.2**: the Folio AI OCR engine, the Home / Tools layout, a Greek interface, certificate

@@ -101,8 +101,8 @@ def pane_keys(win) -> list[str]:
 
 
 class _ToolCell(QWidget):
-    def __init__(self, win, tool: ToolDef):
-        super().__init__()
+    def __init__(self, win, tool: ToolDef, parent):
+        super().__init__(parent)
         self.win, self.tool = win, tool
         self.setFixedSize(150, 146)
         lay = QVBoxLayout(self)
@@ -188,7 +188,8 @@ class ToolsView(QWidget):
             grid = QGridLayout(box)
             grid.setContentsMargins(0, 6, 0, 18)
             grid.setSpacing(6)
-            cells = [_ToolCell(win, t) for t in tools]
+            # The first layout pass can show cells before inserting them in the grid.
+            cells = [_ToolCell(win, t, box) for t in tools]
             self._cells += cells
             self.lay.addWidget(head)
             self.lay.addWidget(box)

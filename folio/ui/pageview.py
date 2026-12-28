@@ -232,7 +232,6 @@ class PageView(QAbstractScrollArea):
         for ri, row in enumerate(self._rows):
             for p in row:
                 self._row_of[p] = ri
-        rects = [QRectF() for _ in range(n)]
         row_top = [0.0] * n
         row_bottom = [0.0] * n
 
@@ -242,6 +241,7 @@ class PageView(QAbstractScrollArea):
             return ws, hs, sum(ws) + G * (len(row) - 1), max(hs)
 
         if self._mode == "single":
+            rects = [QRectF() for _ in range(n)]
             self._spread = max(0, min(self._spread, len(self._rows) - 1))
             if self._rows:
                 row = self._rows[self._spread]
@@ -257,6 +257,7 @@ class PageView(QAbstractScrollArea):
             else:
                 cw, ch = vw, vh
         elif self._mode in ("facing", "cover") and n > 1:
+            rects = [QRectF() for _ in range(n)]
             sides = self._spread_sides()
             max_l = max((self._sizes[lp][0] * s for lp, _rp in sides if lp is not None), default=0.0)
             max_r = max((self._sizes[rp][0] * s for _lp, rp in sides if rp is not None), default=0.0)
@@ -277,18 +278,16 @@ class PageView(QAbstractScrollArea):
                 y += rh + G
             ch = max(vh, y - G + M)
         else:
-            widths = [row_dims(row)[2] for row in self._rows]
-            cw = max(vw, max(widths or [0]) + 2 * M)
+            # Each row has one page in continuous mode. Calculate its dimensions only once.
+            scaled_sizes = [(w * s, h * s) for w, h in self._sizes]
+            widest = max((w for w, _h in scaled_sizes), default=0.0)
+            cw = max(vw, widest + 2 * M)
             y = M
-            for row in self._rows:
-                ws, hs, rw, rh = row_dims(row)
-                x = (cw - rw) / 2
-                for p, w, h in zip(row, ws, hs):
-                    rects[p] = QRectF(x, y, w, h)
-                    x += w + G
-                for p in row:
-                    row_top[p], row_bottom[p] = y, y + rh
-                y += rh + G
+            rects = []
+            for p, (w, h) in enumerate(scaled_sizes):
+                rects.append(QRectF((cw - w) / 2, y, w, h))
+                row_top[p], row_bottom[p] = y, y + h
+                y += h + G
             ch = max(vh, y - G + M) if n else vh
         self._rects = rects
         self._row_top = row_top
