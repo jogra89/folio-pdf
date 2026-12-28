@@ -8,6 +8,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 HERE = os.path.abspath(SPECPATH)
 ROOT = os.path.dirname(HERE)
 BUILD = os.path.join(HERE, "build")
+sys.path.insert(0, ROOT)
 
 hidden = []
 for pkg in ("folio", "winrt", "pdf2docx", "pymupdf4llm", "pymupdf.layout", "docx", "pptx", "openpyxl",
@@ -18,7 +19,6 @@ for pkg in ("folio", "winrt", "pdf2docx", "pymupdf4llm", "pymupdf.layout", "docx
         pass
 hidden += ["onnxruntime", "winrt.windows.media.speechsynthesis", "PySide6.QtPrintSupport", "PySide6.QtNetwork", "PySide6.QtSvg"]
 
-sys.path.insert(0, ROOT)
 from folio.core.ocr import neural  # noqa: E402
 
 datas = [(os.path.join(BUILD, "tessdata"), "tessdata")]
