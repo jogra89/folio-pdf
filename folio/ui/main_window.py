@@ -36,6 +36,8 @@ class MainWindow(QMainWindow):
         self.actions: dict[str, QAction] = {}
         self._doc_actions: list[QAction] = []
         self._self_saves: dict[str, float] = {}
+        self._printing_tab: DocumentTab | None = None
+        self._print_reload_path: str | None = None
         self._presentation: dict | None = None
         self._palette: CommandPalette | None = None
         self.tab_hooks: list = []          # called with each new DocumentTab (features connect signals)
@@ -92,12 +94,10 @@ class MainWindow(QMainWindow):
         self.tools_pane = None
 
     def _build_tools(self) -> None:
-        """The Tools page and the tool list on the right (after all features are installed)."""
-        from folio.ui.toolcenter import ToolsPane, ToolsView
+        """Build the tool list after all features are installed."""
+        from folio.ui.toolcenter import ToolsPane
         self.tools_pane = ToolsPane(self)
         self._host_lay.addWidget(self.tools_pane)
-        self.tools_view = ToolsView(self)
-        self.stack.addWidget(self.tools_view)
         self.tools_pane.rebuild()
         self.ribbon.closed.connect(self._tool_closed)
         self.stack.currentChanged.connect(lambda _i: self._sync_mode())
@@ -108,6 +108,10 @@ class MainWindow(QMainWindow):
         self.set_tool("select")
 
     def show_tools(self) -> None:
+        if self.tools_view is None:
+            from folio.ui.toolcenter import ToolsView
+            self.tools_view = ToolsView(self)
+            self.stack.addWidget(self.tools_view)
         self.stack.setCurrentWidget(self.tools_view)
         self._update_ui()
 
@@ -680,6 +684,9 @@ class MainWindow(QMainWindow):
         tab = self._find_tab(path)
         if tab is None:
             return
+        if tab is self._printing_tab:
+            self._print_reload_path = path
+            return
         if not os.path.exists(path):
             self.show_message(f"{os.path.basename(path)} was moved or deleted on disk", 6000)
             return
@@ -901,7 +908,14 @@ class MainWindow(QMainWindow):
         tab = self.tab()
         if tab:
             from folio.ui.printing import print_document
-            print_document(self, tab.pdfdoc, tab.view.current_page, tab.thumbs.selected_pages() or None)
+            self._printing_tab = tab
+            try:
+                print_document(self, tab.pdfdoc, tab.view.current_page, tab.thumbs.selected_pages() or None)
+            finally:
+                self._printing_tab = None
+                if self._print_reload_path:
+                    path, self._print_reload_path = self._print_reload_path, None
+                    self._handle_file_change(path)
 
     def show_properties(self) -> None:
         tab = self.tab()
