@@ -9,7 +9,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -17,6 +17,7 @@ from folio.core.search import SearchOptions  # noqa: E402
 from folio.settings import Settings  # noqa: E402
 from folio.ui import theme  # noqa: E402
 from folio.ui.main_window import MainWindow  # noqa: E402
+from folio.ui.toolcenter import _ToolCell  # noqa: E402
 from tests.samples import make_big_pdf, make_text_pdf  # noqa: E402
 
 OUT = Path(__file__).parent / "_out"
@@ -50,6 +51,17 @@ def shot(win, name: str) -> None:
     win.grab().save(str(OUT / f"{name}.png"))
 
 
+class ToolWindowWatch(QObject):
+    def __init__(self):
+        super().__init__()
+        self.shown = []
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Show and isinstance(obj, _ToolCell) and obj.isWindow():
+            self.shown.append(obj.tool.key)
+        return False
+
+
 def main() -> int:
     import faulthandler
     faulthandler.dump_traceback_later(int(os.environ.get("SMOKE_TIMEOUT", "150")), exit=True)
@@ -61,6 +73,8 @@ def main() -> int:
         ini.unlink()
     settings = Settings(str(ini))
     theme.apply_theme(app, "light")
+    tool_window_watch = ToolWindowWatch()
+    app.installEventFilter(tool_window_watch)
     win = MainWindow(settings)
     win.resize(1400, 900)
     win.show()
@@ -257,7 +271,8 @@ def main() -> int:
     n_langs = dlg.opts.lang_list.count()
     picked = dlg.opts.languages()
     dlg.deleteLater()
-    check("OCR dialog lists languages", n_langs > 2, f"{n_langs} languages, default {picked}")
+    check("OCR dialog selects English and Greek", {"eng", "ell"}.issubset(picked),
+          f"{n_langs} languages, default {picked}")
     fd, outp = tempfile.mkstemp(suffix=".pdf")
     os.close(fd)
     run = OcrRun(win.jobs, scan_path, outp, [0, 1], {"engine": "auto", "langs": ["ell", "eng"]})
@@ -474,6 +489,8 @@ def main() -> int:
     smoke_edit_protect(win, jobdir)
     from tests import smoke_extras
     smoke_extras.run(win, jobdir, check, pump, wait_idle)
+    app.removeEventFilter(tool_window_watch)
+    check("tool cards stay inside Folio", not tool_window_watch.shown, str(tool_window_watch.shown))
 
     # dark theme + night mode
     win.set_theme("dark")

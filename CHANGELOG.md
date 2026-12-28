@@ -2,6 +2,13 @@
 
 All notable changes to Folio. Every version is tagged in git (`v0.1.0`, `v0.2.0`, ...).
 
+## v1.3.1 — Faster opening and print preview
+
+- Fixed stacks of small blank windows during startup and when first opening Tools.
+- Reduced startup work and sped up the layout of long PDFs.
+- Added an in-app print preview. Ctrl+P shows the sheet, and changing printer settings updates the preview
+  before you confirm the print job.
+
 ## v1.3.0 — The best Greek and English OCR, built in
 
 - **New Greek reader** inside Folio AI: Greek OCR v0.11, trained on real scans, for modern **and polytonic** Greek,
